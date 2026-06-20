@@ -1,4 +1,5 @@
 import subprocess
+from pathlib import Path
 
 from agents import function_tool
 
@@ -46,12 +47,80 @@ def run_command_in_target(args: list[str], timeout_seconds: int = 120) -> str:
     return "\n".join(output)
 
 
+def run_command(args: list[str], cwd: Path, timeout_seconds: int = 120) -> str:
+    """
+    Run a command in a specific folder and return a formatted transcript.
+    """
+    completed = subprocess.run(
+        args,
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout_seconds,
+        shell=False,
+    )
+
+    output: list[str] = []
+    output.append(f"$ {' '.join(args)}")
+    output.append(f"Working directory: {cwd}")
+    output.append(f"Exit code: {completed.returncode}")
+
+    if completed.stdout.strip():
+        output.append("\nSTDOUT:")
+        output.append(completed.stdout.strip())
+
+    if completed.stderr.strip():
+        output.append("\nSTDERR:")
+        output.append(completed.stderr.strip())
+
+    return "\n".join(output)
+
+
+def find_git_roots(target_root: Path) -> list[Path]:
+    """
+    Return Git repositories to inspect for a target root.
+
+    If the target root is an aggregate project without its own .git folder,
+    inspect immediate child repositories such as backend/ and frontend/.
+    """
+    if (target_root / ".git").exists():
+        return [target_root]
+
+    repos = [
+        child.resolve()
+        for child in target_root.iterdir()
+        if child.is_dir() and (child / ".git").exists()
+    ]
+
+    return repos
+
+
+def run_git_command_in_target(args: list[str], timeout_seconds: int = 120) -> str:
+    """
+    Run a Git command in the target root or each immediate child Git repo.
+    """
+    target_root = get_target_root()
+    git_roots = find_git_roots(target_root)
+
+    if not git_roots:
+        return run_command(args, target_root, timeout_seconds=timeout_seconds)
+
+    outputs = [
+        run_command(args, git_root, timeout_seconds=timeout_seconds)
+        for git_root in git_roots
+    ]
+
+    return "\n\n---\n\n".join(outputs)
+
+
 @function_tool
 def get_git_status() -> str:
     """
     Return current Git status from the target root.
     """
-    return run_command_in_target(["git", "status", "--short"])
+    return run_git_command_in_target(["git", "status", "--short"])
 
 
 @function_tool
@@ -59,7 +128,7 @@ def get_git_diff() -> str:
     """
     Return unstaged Git diff from the target root.
     """
-    return run_command_in_target(["git", "diff"], timeout_seconds=180)
+    return run_git_command_in_target(["git", "diff"], timeout_seconds=180)
 
 
 @function_tool
@@ -67,7 +136,7 @@ def get_git_diff_staged() -> str:
     """
     Return staged Git diff from the target root.
     """
-    return run_command_in_target(["git", "diff", "--staged"], timeout_seconds=180)
+    return run_git_command_in_target(["git", "diff", "--staged"], timeout_seconds=180)
 
 
 @function_tool
@@ -75,7 +144,7 @@ def get_changed_files() -> str:
     """
     Return changed files from the target root.
     """
-    return run_command_in_target(["git", "status", "--short"])
+    return run_git_command_in_target(["git", "status", "--short"])
 
 
 @function_tool

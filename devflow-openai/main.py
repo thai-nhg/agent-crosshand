@@ -61,6 +61,7 @@ async def run(task_path: str | None, prompt: str | None, target_path: str | None
     target_path:
       Path to the target project/workspace.
       If omitted, DEVFLOW_TARGET_ROOT from .env is used.
+      If still omitted, a nearby project folder is auto-detected.
     """
     load_dotenv()
 
@@ -154,7 +155,8 @@ def main() -> None:
         required=False,
         help=(
             "Target project/workspace path. "
-            "If omitted, DEVFLOW_TARGET_ROOT from .env is used."
+            "If omitted, DEVFLOW_TARGET_ROOT from .env is used, "
+            "then a nearby project folder is auto-detected."
         ),
     )
 

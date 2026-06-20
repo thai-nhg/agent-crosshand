@@ -58,6 +58,7 @@ def get_target_root(cli_target: str | None = None) -> Path:
     1. CLI --target argument
     2. DEVFLOW_TARGET_ROOT environment variable
     3. DEVFLOW_TARGET_REPO_ROOT environment variable, kept for backward compatibility
+    4. Auto-detected sibling project near the kit root
 
     The target root is the folder where Git commands and project file reads run.
     """
@@ -68,10 +69,7 @@ def get_target_root(cli_target: str | None = None) -> Path:
     )
 
     if not target:
-        raise RuntimeError(
-            "Target root is not set. "
-            "Pass --target <path> or set DEVFLOW_TARGET_ROOT in .env."
-        )
+        return discover_default_target_root()
 
     target_path = Path(target).resolve()
 
@@ -82,6 +80,166 @@ def get_target_root(cli_target: str | None = None) -> Path:
         raise RuntimeError(f"Target root is not a folder: {target_path}")
 
     return target_path
+
+
+def discover_default_target_root() -> Path:
+    """
+    Find a default target project when --target and env config are omitted.
+
+    Preferred default:
+    - exactly one project folder beside the kit root
+
+    Fallback:
+    - the kit root itself, if it looks like a project
+    - exactly one project folder inside the kit root
+    """
+    kit_root = get_kit_root()
+    sibling_candidates = find_project_candidates(kit_root.parent, excluded={kit_root})
+
+    if len(sibling_candidates) == 1:
+        return sibling_candidates[0]
+
+    if len(sibling_candidates) > 1:
+        aggregate_candidates = [
+            candidate for candidate in sibling_candidates
+            if not (candidate / ".git").exists() and has_child_git_repo(candidate)
+        ]
+
+        if len(aggregate_candidates) == 1:
+            return aggregate_candidates[0]
+
+        candidate_list = "\n".join(f"- {candidate}" for candidate in sibling_candidates)
+        raise RuntimeError(
+            "Target root is not set and multiple sibling projects were found. "
+            "Pass --target <path> or set DEVFLOW_TARGET_ROOT in .env.\n"
+            f"Candidates:\n{candidate_list}"
+        )
+
+    if looks_like_project_root(kit_root):
+        return kit_root
+
+    ignored_names = {"ai_orchestration", "devflow-openai"}
+    candidates = find_project_candidates(
+        kit_root,
+        excluded={
+            child.resolve()
+            for child in kit_root.iterdir()
+            if child.is_dir() and child.name.lower() in ignored_names
+        },
+    )
+
+    if len(candidates) == 1:
+        return candidates[0]
+
+    if not candidates:
+        raise RuntimeError(
+            "Target root is not set and no default project was found. "
+            "Pass --target <path> or set DEVFLOW_TARGET_ROOT in .env."
+        )
+
+    candidate_list = "\n".join(f"- {candidate}" for candidate in candidates)
+    raise RuntimeError(
+        "Target root is not set and multiple default projects were found. "
+        "Pass --target <path> or set DEVFLOW_TARGET_ROOT in .env.\n"
+        f"Candidates:\n{candidate_list}"
+    )
+
+
+def find_project_candidates(root: Path, excluded: set[Path]) -> list[Path]:
+    """
+    Return immediate child folders that look like user projects.
+    """
+    excluded_resolved = {path.resolve() for path in excluded}
+    candidates: list[Path] = []
+
+    for child in root.iterdir():
+        child = child.resolve()
+
+        if child in excluded_resolved or not child.is_dir():
+            continue
+
+        if child.name.startswith("."):
+            continue
+
+        if looks_like_project_root(child):
+            candidates.append(child)
+
+    return candidates
+
+
+def looks_like_project_root(path: Path) -> bool:
+    """
+    Detect local project roots without requiring Git.
+
+    This supports aggregate projects such as:
+    PBMS/
+      backend/.git
+      frontend/.git
+    """
+    if (path / ".git").exists():
+        return True
+
+    marker_files = {
+        "package.json",
+        "pyproject.toml",
+        "requirements.txt",
+        "pom.xml",
+        "build.gradle",
+        "settings.gradle",
+        "composer.json",
+        "go.mod",
+        "Cargo.toml",
+        "README.md",
+    }
+    marker_dirs = {
+        "agents",
+        "skills",
+        "agents-skills",
+        "src",
+        "backend",
+        "frontend",
+        "docs",
+    }
+
+    try:
+        children = list(path.iterdir())
+    except OSError:
+        return False
+
+    for child in children:
+        name = child.name
+        lower_name = name.lower()
+
+        if child.is_file():
+            if lower_name in marker_files:
+                return True
+            if lower_name.endswith((".sln", ".csproj", ".fsproj", ".vbproj")):
+                return True
+
+        if child.is_dir():
+            if lower_name in marker_dirs:
+                return True
+            if is_git_root(child):
+                return True
+
+    return False
+
+
+def is_git_root(path: Path) -> bool:
+    """
+    Git uses a .git directory for normal repos and a .git file for worktrees.
+    """
+    return (path / ".git").exists()
+
+
+def has_child_git_repo(path: Path) -> bool:
+    """
+    Return True if an immediate child folder is a Git repository.
+    """
+    try:
+        return any(child.is_dir() and is_git_root(child) for child in path.iterdir())
+    except OSError:
+        return False
 
 
 def get_model_name() -> str:
