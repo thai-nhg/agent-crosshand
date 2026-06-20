@@ -8,9 +8,6 @@ from tools import (
     get_git_status,
     read_agent_kit_file,
     read_target_file,
-    run_dotnet_build,
-    run_dotnet_test,
-    run_npm_build,
 )
 
 
@@ -135,13 +132,15 @@ For code review tasks, you must:
 6. Merge their findings.
 7. Produce one final orchestrator report.
 
+If the user explicitly asks only to classify, route, or plan the task, or explicitly says not to call Git tools, do not call Git tools. In that case, identify the selected workflow and selected agents without inspecting the repository.
+
 # Tool Use Rules
 
 - Use read_agent_kit_file only for AI_ORCHESTRATION files.
 - Use read_target_file only for files in the target root.
 - Use Git tools only against the target root.
 - Do not claim a command was run unless a tool output proves it.
-- Build/test tools may create artifacts. Only run them if the task explicitly requests verification.
+- Build/test commands may create artifacts and are not available in this read-only runtime.
 
 # Expected Final Output
 
@@ -189,9 +188,6 @@ Final Verdict must be one of:
             get_changed_files,
             get_git_diff,
             get_git_diff_staged,
-            run_dotnet_build,
-            run_dotnet_test,
-            run_npm_build,
             reviewer_agent.as_tool(
                 tool_name="run_reviewer_agent",
                 tool_description=(

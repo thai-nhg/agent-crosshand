@@ -1,7 +1,7 @@
 ---
 name: workflow-code-review
 description: Use this workflow to review code changes before commit, merge, or release, independent of whether the hosting platform calls it PR, MR, or another review process.
-tools: Read, Bash, Glob, Grep
+tools: read_target_file, get_git_status, get_changed_files, get_git_diff, get_git_diff_staged, run_reviewer_agent, run_testing_agent
 ---
 
 # Code Review Workflow
@@ -37,8 +37,9 @@ Use `workflow/workflow-cicd-review.md` for:
 ```text
 1. Orchestrator summarizes the task and changed files
 2. Reviewer Agent reviews the diff
-3. Specialist Agent is called only for risky area
-4. Orchestrator gives final decision
+3. Testing Agent identifies missing tests and risky untested paths
+4. Orchestrator merges findings
+5. Orchestrator gives final decision
 ```
 
 ## Review Steps

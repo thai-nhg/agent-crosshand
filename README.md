@@ -32,10 +32,10 @@ OPENAI_API_KEY=your_openai_api_key_here
 DEVFLOW_MODEL=gpt-5.4-mini
 ```
 
-`DEVFLOW_TARGET_ROOT` is optional. Use it when you want to pin a default project:
+`DEVFLOW_TARGET_ROOT` is required unless you pass `--target` for each run:
 
 ```env
-DEVFLOW_TARGET_ROOT=D:\Path\To\Your\Project
+DEVFLOW_TARGET_ROOT=<absolute-path-to-target-project>
 ```
 
 ## Running
@@ -46,10 +46,16 @@ Run with a direct prompt:
 python main.py --prompt "Review the current Git diff. Do not modify files. Return selected agents, execution order, and final verdict."
 ```
 
+Start interactive mode:
+
+```powershell
+python main.py
+```
+
 Run against an explicit target project:
 
 ```powershell
-python main.py --target "D:\Path\To\Your\Project" --prompt "Review the current Git diff. Do not modify files. Return selected agents, execution order, and final verdict."
+python main.py --target "<absolute-path-to-target-project>" --prompt "Review the current Git diff. Do not modify files. Return selected agents, execution order, and final verdict."
 ```
 
 Run from a task file:
@@ -65,29 +71,12 @@ Target root priority:
 1. `--target <path>`
 2. `DEVFLOW_TARGET_ROOT` in `.env`
 3. `DEVFLOW_TARGET_REPO_ROOT` in `.env` for backward compatibility
-4. Auto-detected nearby project folder
 
-Auto-detection is name-neutral. It does not require a specific project name and does not require the project root itself to be a Git repository.
-
-Supported aggregate layout:
-
-```text
-Workspace/
-  AI Orchestration/
-    AI_ORCHESTRATION/
-    devflow-openai/
-  Some Project/
-    backend/    Git repo
-    frontend/   Git repo
-```
-
-In this layout, the detected target is `Some Project/`. Git tools then inspect direct child repositories such as `backend/` and `frontend/`.
-
-If multiple nearby projects match, pass `--target` or set `DEVFLOW_TARGET_ROOT` to avoid ambiguous behavior.
+The runtime does not guess project folders. This keeps the kit portable and avoids accidentally inspecting the wrong workspace.
 
 ## Notes
 
 - Review prompts should say whether file edits are allowed.
 - Git inspection tools are read-only.
-- Build and test tools may create artifacts, so the orchestrator only runs them when explicitly requested.
+- Build and test tools are not exposed in the current read-only runtime.
 - Keep `.env` private. It is ignored by Git.

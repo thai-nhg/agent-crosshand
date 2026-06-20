@@ -11,42 +11,6 @@ from paths import (
 )
 
 
-def run_command_in_target(args: list[str], timeout_seconds: int = 120) -> str:
-    """
-    Run a command in the target root.
-
-    Most default commands should be inspection-oriented.
-    Build/test commands may still create artifacts depending on the target project.
-    """
-    target_root = get_target_root()
-
-    completed = subprocess.run(
-        args,
-        cwd=target_root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout_seconds,
-        shell=False,
-    )
-
-    output: list[str] = []
-    output.append(f"$ {' '.join(args)}")
-    output.append(f"Working directory: {target_root}")
-    output.append(f"Exit code: {completed.returncode}")
-
-    if completed.stdout.strip():
-        output.append("\nSTDOUT:")
-        output.append(completed.stdout.strip())
-
-    if completed.stderr.strip():
-        output.append("\nSTDERR:")
-        output.append(completed.stderr.strip())
-
-    return "\n".join(output)
-
-
 def run_command(args: list[str], cwd: Path, timeout_seconds: int = 120) -> str:
     """
     Run a command in a specific folder and return a formatted transcript.
@@ -145,69 +109,6 @@ def get_changed_files() -> str:
     Return changed files from the target root.
     """
     return run_git_command_in_target(["git", "status", "--short"])
-
-
-@function_tool
-def run_dotnet_build() -> str:
-    """
-    Run dotnet build in the target root.
-
-    Warning:
-    This may create build artifacts such as bin/ and obj/.
-    """
-    return run_command_in_target(["dotnet", "build"], timeout_seconds=300)
-
-
-@function_tool
-def run_dotnet_test() -> str:
-    """
-    Run dotnet test in the target root.
-
-    Warning:
-    This may create test/build artifacts depending on the project.
-    """
-    return run_command_in_target(["dotnet", "test"], timeout_seconds=300)
-
-
-@function_tool
-def run_npm_build() -> str:
-    """
-    Run npm build in a common frontend folder if it exists.
-
-    Warning:
-    This may create frontend build artifacts.
-    """
-    target_root = get_target_root()
-    frontend_root = target_root / "src" / "frontend"
-
-    if not frontend_root.exists():
-        return f"Frontend folder not found: {frontend_root}. Skipping npm build."
-
-    completed = subprocess.run(
-        ["npm", "run", "build"],
-        cwd=frontend_root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=300,
-        shell=False,
-    )
-
-    output: list[str] = []
-    output.append("$ npm run build")
-    output.append(f"Working directory: {frontend_root}")
-    output.append(f"Exit code: {completed.returncode}")
-
-    if completed.stdout.strip():
-        output.append("\nSTDOUT:")
-        output.append(completed.stdout.strip())
-
-    if completed.stderr.strip():
-        output.append("\nSTDERR:")
-        output.append(completed.stderr.strip())
-
-    return "\n".join(output)
 
 
 @function_tool
