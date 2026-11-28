@@ -1,7 +1,7 @@
 ---
 name: testing-agent
 description: Use this agent to design unit tests, integration tests, regression tests, and edge cases for backend, frontend, database, and business-rule changes.
-tools: Read, Write, Edit, Bash, Glob, Grep
+tools: read_target_file, get_git_status, get_changed_files, get_git_diff, get_git_diff_staged
 ---
 
 # Testing Agent

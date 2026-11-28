@@ -1,0 +1,30 @@
+# AGENTS.md
+
+Shared context for every agent (Claude Code, Codex, Antigravity). Read this first.
+
+## Project
+Orchestration kit: Claude Code is the orchestrator and calls other agent CLIs as workers.
+Agent/workflow instructions live in `AI_ORCHESTRATION/` (see its README).
+
+## Handoff rule
+- Start of session: read `.handoff/STATE.md`.
+- End of session: update `.handoff/STATE.md` (goal, decisions, next steps, touched files). Keep it short.
+- Workers are read-only unless the brief says otherwise.
+
+## Dispatch (Claude Code = orchestrator)
+Call workers directly via Bash (use run_in_background to run several in parallel):
+`uv run scripts/delegate.py <agy|codex|kiro|copilot> "<brief>" [--write] [--model <id>]`
+It prints only the answer and is read-only unless `--write`. Use it instead of wrapper subagents (~11k tokens of overhead each).
+
+| Agent | CLI | Good for |
+|---|---|---|
+| `agy` | `agy -p` | architecture review, planning. Name exact files in the brief: directory exploration makes it run shell/MCP, which headless mode denies. On a quota error the script retries once on `claude-sonnet-4-6` (separate quota pool); `--model <id>` forces a model |
+| `codex` | `codex exec` | diff review, code (when quota allows) |
+| `kiro` | `kiro-cli chat --no-interactive` | codebase reading, specs, long tasks |
+| `copilot` | `copilot -p -s` | quick lookups, explanations, small tests (`--write` unsupported) |
+
+Rules:
+- Small tasks: do them directly. Delegate heavy read/loop work or when an independent opinion is wanted.
+- Brief = goal, relevant files, definition of done, "reply in <=15 lines".
+- Only one worker may write files at a time, only if the brief says so; then check `git diff`.
+- On quota/login error, report it and switch to another worker.

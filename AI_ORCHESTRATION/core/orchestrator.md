@@ -1,7 +1,7 @@
 ---
 name: orchestrator
 description: Use this agent to break down software tasks, choose the right specialist agents, define execution order, protect scope, and produce a final implementation or review plan.
-tools: Read, Write, Edit, Bash, Glob, Grep
+tools: read_agent_kit_file, read_target_file, get_git_status, get_changed_files, get_git_diff, get_git_diff_staged, run_reviewer_agent, run_testing_agent
 ---
 
 # Orchestrator Agent
@@ -96,9 +96,9 @@ Reproduce/understand bug
 ### Code Review
 ```text
 Read requirement/task
-→ Read git diff
+→ Read git diff when allowed by the user task
 → Reviewer Agent
-→ Optional specialist agent for risky area
+→ Testing Agent
 → Final approve/request changes
 ```
 
