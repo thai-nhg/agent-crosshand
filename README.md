@@ -17,7 +17,7 @@ AI_ORCHESTRATION/       Hướng dẫn agent và workflow (core, back-end, front
 1. Clone kit về một chỗ cố định (một lần cho mọi dự án):
 
    ```powershell
-   git clone https://github.com/GiaThai2310/AI-Orchestration.git D:\AI-Orchestration
+   git clone https://github.com/thai-nhg/AI-Orchestration.git D:\AI-Orchestration
    ```
 
 2. Cài vào dự án:
