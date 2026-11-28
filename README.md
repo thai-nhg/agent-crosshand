@@ -5,14 +5,23 @@ Kit để Claude Code điều phối các agent CLI khác (Antigravity `agy`, Co
 ## Cấu trúc
 
 ```text
+SETUP.md                Các bước setup để agent tự làm theo
 scripts/delegate.py     Chạy một agent CLI, chỉ in câu trả lời (chỉ đọc, trừ khi --write)
-tests/                  Test cho delegate.py và install.py (không gọi worker thật)
 scripts/install.py      Cài kit vào một dự án khác
 templates/              AGENTS.md và STATE.md mẫu
 AI_ORCHESTRATION/       Hướng dẫn agent và workflow (core, back-end, front-end, database)
+tests/                  Test cho delegate.py và install.py (không gọi worker thật)
 ```
 
-## Cài vào một dự án
+## Bắt đầu nhanh (để agent tự setup)
+
+1. Clone kit về: `git clone https://github.com/thai-nhg/AI-Orchestration.git`
+2. Mở agent của bạn (Claude Code, Codex, ...) trong thư mục kit vừa clone.
+3. Nói với agent: **"Setup kit này cho dự án `<đường-dẫn-dự-án>`"**.
+
+Agent đọc `AGENTS.md` và được trỏ sang `SETUP.md`. Sau đó nó tự kiểm tra các CLI, cài kit vào dự án, thêm rule cho phép, điền mục Project trong `AGENTS.md` và chạy thử từng worker. Repo không chứa sẵn `.claude/` hay `.handoff/`; các thư mục này được tạo trong dự án lúc cài.
+
+## Cài thủ công
 
 1. Clone kit về một chỗ cố định (một lần cho mọi dự án):
 

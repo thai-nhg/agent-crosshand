@@ -6,8 +6,11 @@ Shared context for every agent (Claude Code, Codex, Antigravity). Read this firs
 Orchestration kit: Claude Code is the orchestrator and calls other agent CLIs as workers.
 Agent/workflow instructions live in `AI_ORCHESTRATION/` (see its README).
 
+## Setup
+If the user asks to set up, install, or use this kit in a project, follow `SETUP.md`.
+
 ## Handoff rule
-- Start of session: read `.handoff/STATE.md`.
+- Start of session: read `.handoff/STATE.md` if it exists (it is local and gitignored, so a fresh clone has none).
 - End of session: update `.handoff/STATE.md` (goal, decisions, next steps, touched files). Keep it short.
 - Workers are read-only unless the brief says otherwise.
 

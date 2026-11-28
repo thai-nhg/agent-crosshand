@@ -1,0 +1,37 @@
+# SETUP.md
+
+Steps for an agent (Claude Code, Codex, ...) to set up this kit for a user who has just cloned it.
+Run them in order and report the result of each step in one line. Ask the user only for the target project path if it is not given.
+
+`<kit>` = the folder that contains this file. `<project>` = the user's project folder.
+
+## 1. Check prerequisites
+- `uv --version` must work. If not: tell the user to install uv (https://docs.astral.sh/uv/) and stop.
+- Check which worker CLIs are installed. At least one is needed:
+  - Windows: `where agy codex kiro-cli copilot`
+  - macOS/Linux: `command -v agy codex kiro-cli copilot`
+- If a CLI is installed but not on PATH (example: Kiro puts `kiro-cli.exe` in `%LOCALAPPDATA%\Kiro-Cli`), tell the user which folder to add to PATH. Do not change PATH without asking.
+
+## 2. Install into the project
+```
+uv run <kit>/scripts/install.py <project>
+```
+This creates `<project>/.claude/` (delegate.py + role docs), plus `AGENTS.md`, `CLAUDE.md` and `.handoff/STATE.md` if they are missing. It never overwrites the project's own files except `.claude/delegate.py` and `.claude/AI_ORCHESTRATION/`.
+
+## 3. Permission rule (Claude Code only)
+In `<project>/.claude/settings.json`, add `"Bash(uv run .claude/delegate.py:*)"` to `permissions.allow`:
+- If the file is missing, create it as `{"permissions": {"allow": ["Bash(uv run .claude/delegate.py:*)"]}}`.
+- If it exists, merge the rule in and keep every existing key.
+
+## 4. Fill in the project section
+Replace the `<one or two lines ...>` placeholder in `<project>/AGENTS.md` with the project's stack and how to run or test it. Read the project's README or manifest files (package.json, *.csproj, pyproject.toml, ...) to find this.
+
+## 5. Smoke test
+From `<project>`, for each worker found in step 1:
+```
+uv run .claude/delegate.py <agent> "Đọc AGENTS.md và tóm tắt trong 2 dòng"
+```
+Report OK, or the error for each worker (a login or quota error means the user must sign in to that CLI).
+
+## Update later
+`git -C <kit> pull`, then run step 2 again.
