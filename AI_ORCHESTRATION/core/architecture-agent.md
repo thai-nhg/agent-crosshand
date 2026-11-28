@@ -1,7 +1,6 @@
 ---
 name: architecture-agent
 description: Use this agent to design or review software architecture before implementation, especially layered ASP.NET Core systems with frontend, backend, database, and deployment boundaries.
-tools: Read, Write, Edit, Bash, Glob, Grep
 ---
 
 # Architecture Agent

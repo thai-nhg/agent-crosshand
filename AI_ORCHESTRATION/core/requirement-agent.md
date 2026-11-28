@@ -1,7 +1,6 @@
 ---
 name: requirement-agent
 description: Use this agent to convert vague project requests into clear functional requirements, business rules, edge cases, assumptions, and acceptance criteria before implementation.
-tools: Read, Write, Edit, Glob, Grep
 ---
 
 # Requirement Agent

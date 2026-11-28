@@ -1,7 +1,6 @@
 ---
 name: reviewer-agent
 description: Use this agent to review code, git diffs, architecture changes, tests, and implementation scope before commit, merge, or release.
-tools: read_target_file, get_git_status, get_changed_files, get_git_diff, get_git_diff_staged
 ---
 
 # Reviewer Agent

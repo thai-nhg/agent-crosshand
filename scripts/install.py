@@ -1,7 +1,7 @@
 """Install the delegation kit into a project.
 
 Usage: uv run scripts/install.py <project-dir>
-Copies delegate.py to <project>/.claude/delegate.py and creates AGENTS.md, CLAUDE.md and
+Copies delegate.py and AI_ORCHESTRATION/ (role docs) into <project>/.claude/ (overwritten on re-run) and creates AGENTS.md, CLAUDE.md and
 .handoff/STATE.md only if missing (an existing AGENTS.md just gets the Dispatch section appended).
 Never touches settings.json: it prints the permission rule for you to add.
 """
@@ -24,6 +24,8 @@ def main() -> int:
     (target / ".claude").mkdir(exist_ok=True)
     shutil.copy2(KIT / "scripts" / "delegate.py", target / ".claude" / "delegate.py")
     print("updated  .claude/delegate.py")
+    shutil.copytree(KIT / "AI_ORCHESTRATION", target / ".claude" / "AI_ORCHESTRATION", dirs_exist_ok=True)
+    print("updated  .claude/AI_ORCHESTRATION/ (roles for --role)")
 
     template = (KIT / "templates" / "AGENTS.md").read_text(encoding="utf-8")
     agents = target / "AGENTS.md"

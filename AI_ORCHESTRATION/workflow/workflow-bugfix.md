@@ -1,7 +1,6 @@
 ---
 name: workflow-bugfix
 description: Use this workflow to investigate, reproduce, fix, test, and review bugs with minimal scope and clear regression coverage.
-tools: Read, Write, Edit, Bash, Glob, Grep
 ---
 
 # Bugfix Workflow

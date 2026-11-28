@@ -1,7 +1,6 @@
 ---
 name: workflow-cicd-review
 description: Use this workflow to review CI/CD pipelines, GitHub Actions, GitLab CI, Dockerfiles, docker-compose files, build/test/deploy jobs, secrets handling, and release automation.
-tools: Read, Bash, Glob, Grep
 ---
 
 # CI/CD Review Workflow

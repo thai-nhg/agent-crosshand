@@ -1,9 +1,11 @@
 """Run one headless agent CLI and print only its answer. Read-only unless --write.
 
-Usage: uv run <path>/delegate.py <agy|codex|kiro|copilot> "<brief>" [--write] [--model <id>]
+Usage: uv run <path>/delegate.py <agy|codex|kiro|copilot> "<brief>" [--write] [--model <id>] [--role <name>]
 Runs in the current directory (the project root). For agy, --model overrides its default;
 without it, a quota error is retried once on AGY_FALLBACK_MODEL (separate quota pool).
+--role points the worker at a role file in AI_ORCHESTRATION/ (e.g. reviewer, testing, workflow-bugfix).
 """
+import argparse
 import json
 import os
 import subprocess
@@ -20,8 +22,23 @@ AGY_FALLBACK_MODEL = os.environ.get("AGY_FALLBACK_MODEL", "claude-sonnet-4-6")
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess:
     # shell=False; .cmd shims (codex.cmd) must be named explicitly
-    return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
-                          errors="replace", stdin=subprocess.DEVNULL, timeout=900)
+    try:
+        return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", stdin=subprocess.DEVNULL, timeout=900)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(cmd, 124, "", "timeout after 900s")
+    except FileNotFoundError:
+        return subprocess.CompletedProcess(cmd, 127, "", f"{cmd[0]} not found on PATH")
+
+
+def roles() -> dict[str, Path]:
+    """Role name -> file. Installed kit: .claude/AI_ORCHESTRATION; kit repo: AI_ORCHESTRATION."""
+    here = Path(__file__).resolve().parent
+    for base in (here / "AI_ORCHESTRATION", here.parent / "AI_ORCHESTRATION"):
+        if base.is_dir():
+            # subfolders only: skip README/SOURCES/TASK_TEMPLATE at the top level
+            return {f.stem.removesuffix("-agent"): f for f in base.rglob("*.md") if f.parent != base}
+    return {}
 
 
 def run_agy(brief: str, write: bool, model: str | None) -> tuple[str | None, str]:
@@ -48,15 +65,25 @@ def is_quota(diag: str) -> bool:
 
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")  # Windows console default (cp1252) cannot print Vietnamese
-    args = sys.argv[1:]
-    model = args.pop(args.index("--model") + 1) if "--model" in args else None
-    args = [a for a in args if a != "--model"]
-    write = "--write" in args
-    args = [a for a in args if a != "--write"]
-    if len(args) != 2 or args[0] not in ("agy", "codex", "kiro", "copilot"):
-        print(__doc__)
-        return 2
-    agent, brief = args[0], args[1] + SUFFIX
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("agent", choices=("agy", "codex", "kiro", "copilot"))
+    p.add_argument("brief")
+    p.add_argument("--write", action="store_true")
+    p.add_argument("--model")
+    p.add_argument("--role")
+    a = p.parse_args()  # bad args -> usage + exit 2
+    agent, write, model, brief = a.agent, a.write, a.model, a.brief + SUFFIX
+    if a.role:
+        known = roles()
+        if a.role not in known:
+            print(f"unknown role '{a.role}'. Available: {', '.join(sorted(known)) or '(no AI_ORCHESTRATION folder found)'}")
+            return 2
+        f = known[a.role]
+        try:
+            f = f.relative_to(ROOT)
+        except ValueError:
+            pass  # kit outside the project: keep the absolute path
+        brief = f"Đóng vai và làm theo {f.as_posix()}. " + brief
 
     if agent == "agy":
         brief += AGY_SUFFIX
@@ -78,7 +105,7 @@ def main() -> int:
         if r.returncode == 0 and ans:
             print(ans)
             return 0
-        errs = [l for l in r.stderr.splitlines() if "ERROR" in l][-2:]
+        errs = [l for l in r.stderr.splitlines() if "ERROR" in l][-2:] or [r.stderr.strip()[-300:]]
         print("codex failed:", *errs, sep="\n")
         return 1
 
