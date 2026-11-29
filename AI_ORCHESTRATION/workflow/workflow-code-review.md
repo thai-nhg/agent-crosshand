@@ -1,7 +1,6 @@
 ---
 name: workflow-code-review
 description: Use this workflow to review code changes before commit, merge, or release, independent of whether the hosting platform calls it PR, MR, or another review process.
-tools: read_target_file, get_git_status, get_changed_files, get_git_diff, get_git_diff_staged, run_reviewer_agent, run_testing_agent
 ---
 
 # Code Review Workflow

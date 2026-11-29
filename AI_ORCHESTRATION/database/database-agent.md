@@ -1,7 +1,6 @@
 ---
 name: database-agent
 description: Use this agent when designing or reviewing relational database changes, EF Core entities, Fluent API configuration, migrations, seed data, constraints, indexes, and data integrity rules.
-tools: Read, Write, Edit, Bash, Glob, Grep
 ---
 
 # Database Agent

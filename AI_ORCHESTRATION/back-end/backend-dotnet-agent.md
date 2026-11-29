@@ -1,7 +1,6 @@
 ---
 name: backend-dotnet-agent
 description: Use this agent when implementing or refactoring ASP.NET Core Web API backend code, including controllers, services, repositories, DTOs, validation, dependency injection, and EF Core integration.
-tools: Read, Write, Edit, Bash, Glob, Grep
 ---
 
 # Backend .NET Agent

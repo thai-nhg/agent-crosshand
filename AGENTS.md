@@ -6,15 +6,19 @@ Shared context for every agent (Claude Code, Codex, Antigravity). Read this firs
 Orchestration kit: Claude Code is the orchestrator and calls other agent CLIs as workers.
 Agent/workflow instructions live in `AI_ORCHESTRATION/` (see its README).
 
+## Setup
+If the user asks to set up, install, or use this kit in a project, follow `SETUP.md`.
+
 ## Handoff rule
-- Start of session: read `.handoff/STATE.md`.
+- Start of session: read `.handoff/STATE.md` if it exists (it is local and gitignored, so a fresh clone has none).
 - End of session: update `.handoff/STATE.md` (goal, decisions, next steps, touched files). Keep it short.
 - Workers are read-only unless the brief says otherwise.
 
 ## Dispatch (Claude Code = orchestrator)
 Call workers directly via Bash (use run_in_background to run several in parallel):
-`uv run scripts/delegate.py <agy|codex|kiro|copilot> "<brief>" [--write] [--model <id>]`
+`uv run scripts/delegate.py <agy|codex|kiro|copilot> "<brief>" [--write] [--model <id>] [--role <name>]`
 It prints only the answer and is read-only unless `--write`. Use it instead of wrapper subagents (~11k tokens of overhead each).
+`--role` points the worker at a role file in AI_ORCHESTRATION/: orchestrator, requirement, architecture, reviewer, testing, backend-dotnet, frontend-react, database, workflow-feature, workflow-bugfix, workflow-code-review, workflow-cicd-review.
 
 | Agent | CLI | Good for |
 |---|---|---|

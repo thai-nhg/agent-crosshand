@@ -1,7 +1,6 @@
 ---
 name: frontend-react-agent
 description: Use this agent when implementing or reviewing React + TypeScript frontend code, forms, state, API integration, UI behavior, loading/error states, and Vite-based builds.
-tools: Read, Write, Edit, Bash, Glob, Grep
 ---
 
 # Frontend React Agent
