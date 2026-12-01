@@ -463,7 +463,7 @@ function refreshSaveBar() { const b = $("savebtn"); if (b) b.disabled = !dirty; 
 function statusChip() {
   return dirty ? el("span", { class: "chip warn" }, "Có thay đổi chưa lưu")
     : S.tiers ? el("span", { class: "chip accent" }, "Đang dùng danh sách bạn đã sửa")
-    : el("span", { class: "chip ok" }, "Đang dùng mặc định từ các agent rà được");
+    : el("span");
 }
 
 /* theme */
