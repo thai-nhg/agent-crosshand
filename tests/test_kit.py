@@ -1,7 +1,9 @@
 """Kit self-check without calling real workers: uv run python -m unittest discover tests"""
+import atexit
 import http.client
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,6 +16,7 @@ from unittest import mock
 KIT = Path(__file__).resolve().parent.parent
 # never touch the real ~/.ai-orchestration
 os.environ["AI_ORCH_HOME"] = tempfile.mkdtemp(prefix="ai-orch-test-")
+atexit.register(shutil.rmtree, os.environ["AI_ORCH_HOME"], True)
 sys.path.insert(0, str(KIT / "scripts"))
 import delegate  # noqa: E402
 import panel  # noqa: E402
