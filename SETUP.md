@@ -16,7 +16,7 @@ Run them in order and report the result of each step in one line. Ask the user o
 ```
 uv run <kit>/scripts/install.py <project>
 ```
-This creates `<project>/.claude/` (delegate.py + role docs), plus `AGENTS.md`, `CLAUDE.md` and `.handoff/STATE.md` if they are missing. It never overwrites the project's own files except `.claude/delegate.py` and `.claude/AI_ORCHESTRATION/`.
+This creates `<project>/.claude/` (delegate.py + role docs), plus `AGENTS.md`, `CLAUDE.md` and `.handoff/STATE.md` if they are missing, and adds `.handoff/` to the project's `.gitignore`. It never overwrites the project's own files except `.claude/delegate.py` and `.claude/AI_ORCHESTRATION/`.
 
 ## 3. Permission rule (Claude Code only)
 In `<project>/.claude/settings.json`, add `"Bash(uv run .claude/delegate.py:*)"` to `permissions.allow`:

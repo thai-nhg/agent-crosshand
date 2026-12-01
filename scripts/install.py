@@ -2,7 +2,8 @@
 
 Usage: uv run scripts/install.py <project-dir>
 Copies delegate.py and AI_ORCHESTRATION/ (role docs) into <project>/.claude/ (overwritten on re-run) and creates AGENTS.md, CLAUDE.md and
-.handoff/STATE.md only if missing (an existing AGENTS.md just gets the Dispatch section appended).
+.handoff/STATE.md only if missing (an existing AGENTS.md just gets the Dispatch section appended),
+and adds `.handoff/` to the project's .gitignore.
 Never touches settings.json: it prints the permission rule for you to add.
 """
 import shutil
@@ -44,6 +45,14 @@ def main() -> int:
         state.parent.mkdir(exist_ok=True)
         shutil.copy2(KIT / "templates" / "STATE.md", state)
         print("created  .handoff/STATE.md")
+
+    # .handoff/ is per-machine state (STATE.md, write.lock): keep it out of the project's git
+    ignore = target / ".gitignore"
+    text = ignore.read_text(encoding="utf-8") if ignore.exists() else ""
+    if not {".handoff/", ".handoff", "/.handoff/"} & {l.strip() for l in text.splitlines()}:
+        with ignore.open("a", encoding="utf-8") as f:
+            f.write(("\n" if text and not text.endswith("\n") else "") + ".handoff/\n")
+        print("updated  .gitignore (.handoff/)")
 
     claude_md = target / "CLAUDE.md"
     if not claude_md.exists():
