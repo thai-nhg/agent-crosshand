@@ -1,5 +1,6 @@
 ---
 name: frontend-react-agent
+tier: standard
 description: Use this agent when implementing or reviewing React + TypeScript frontend code, forms, state, API integration, UI behavior, loading/error states, and Vite-based builds.
 ---
 

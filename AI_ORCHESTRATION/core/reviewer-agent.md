@@ -1,5 +1,6 @@
 ---
 name: reviewer-agent
+tier: standard
 description: Use this agent to review code, git diffs, architecture changes, tests, and implementation scope before commit, merge, or release.
 ---
 

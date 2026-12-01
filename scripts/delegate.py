@@ -1,7 +1,10 @@
 """Run one headless agent CLI and print only its answer. Read-only unless --write.
 
-Usage: uv run <path>/delegate.py <agy|codex|kiro|copilot> "<brief>" [--write] [--model <id>]
-       [--effort low|medium|high|xhigh] [--session <id>] [--role <name>] [--diff] [--timeout <s>] [--json]
+Usage: uv run <path>/delegate.py <auto|agy|codex|kiro|copilot|custom> "<brief>" [--write] [--model <id>]
+       [--effort <lvl>] [--session <id>] [--role <name>] [--diff] [--timeout <s>] [--json] [--list-roles]
+`auto` picks the agent from the role's tier (deep|standard|fast) using this machine's tier list in
+~/.ai-orchestration/agents.json (written by probe.py, edited in panel.py); on a quota/login error it moves on
+to the next entry. Custom agents are added there too.
 Runs in the current directory (the project root). The answer ends with a `session: <id>` line;
 pass it back as --session to continue that conversation instead of starting a new one.
 For agy without --model, a quota error is retried once on AGY_FALLBACK_MODEL (separate quota pool).
@@ -16,6 +19,7 @@ import argparse
 import fnmatch
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,6 +36,52 @@ RULES = (" Mỗi phát hiện ghi file:line, cách đã kiểm chứng và độ
 # agy runs headless: shell/MCP calls need an approval it cannot get, so steer it to file reads
 AGY_SUFFIX = " Chỉ đọc đúng các file được nêu trong yêu cầu bằng view_file; không chạy lệnh shell, không dùng MCP."
 AGY_FALLBACK_MODEL = os.environ.get("AGY_FALLBACK_MODEL", "claude-sonnet-4-6")
+# name -> executable; the order is the default tier priority
+BUILTIN = {"codex": "codex", "agy": "agy", "kiro": "kiro-cli", "copilot": "copilot"}
+EFFORTS = ("low", "medium", "high", "xhigh")  # used when probe.py found no list for the agent
+TIERS = {"deep": "high", "standard": "medium", "fast": "low"}  # tier -> default effort
+RETRY_ON = ("quota", "RESOURCE_EXHAUSTED", "rate limit", "429", "not found on PATH", "login", "unauthorized",
+            "authenticat")
+CONFIG = Path(os.environ.get("AI_ORCH_HOME") or Path.home() / ".ai-orchestration") / "agents.json"
+
+
+def load_config() -> dict:
+    """Per-machine agent table: detected (probe.py), custom (user-added), tiers (null = defaults)."""
+    try:
+        c = json.loads(CONFIG.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        c = {}
+    return {"detected": c.get("detected") or {}, "custom": c.get("custom") or {}, "tiers": c.get("tiers")}
+
+
+def save_config(c: dict) -> None:
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CONFIG.with_suffix(".tmp")
+    tmp.write_text(json.dumps(c, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, CONFIG)
+
+
+def executable(agent: str, cfg: dict) -> str:
+    return BUILTIN.get(agent) or (cfg["custom"].get(agent, {}).get("run") or [""])[0]
+
+
+def can_write(agent: str, cfg: dict) -> bool:
+    if agent in BUILTIN:
+        return agent != "copilot"
+    return bool(cfg["custom"].get(agent, {}).get("write_args"))
+
+
+def default_tiers(cfg: dict) -> dict:
+    """Every agent found, fixed order, CLI default model. Without a probe yet, look on PATH."""
+    det = cfg["detected"]
+    found = [a for a in BUILTIN if a in det or (not det and shutil.which(BUILTIN[a]))] + list(cfg["custom"])
+    # copilot's default model may be "auto", which rejects an effort; custom agents may have no effort flag
+    return {t: [[a, None, eff if a in ("codex", "agy", "kiro") else None] for a in found] for t, eff in TIERS.items()}
+
+
+def role_tier(path: Path) -> str:
+    m = re.search(r"^tier:\s*(\w+)", path.read_text(encoding="utf-8")[:600], re.M)
+    return m.group(1) if m and m.group(1) in TIERS else "standard"
 
 
 def run(cmd: list[str], timeout: int) -> subprocess.CompletedProcess:
@@ -63,6 +113,13 @@ def opt(flag: str, value: str | None) -> list[str]:
 def build_cmd(agent: str, brief: str, write: bool = False, model: str | None = None,
               effort: str | None = None, session: str | None = None, out: str = "") -> list[str]:
     """out = temp file for codex's last message / copilot's usage stats."""
+    if agent not in BUILTIN:
+        spec = load_config()["custom"][agent]
+        args = (spec.get("write_args" if write else "read_only_args") or []) \
+            + (spec.get("model_args") or [] if model else []) + (spec.get("effort_args") or [] if effort else [])
+        # brief last, so a brief containing "{model}" is not rewritten
+        fill = lambda x: x.replace("{model}", model or "").replace("{effort}", effort or "").replace("{brief}", brief)  # noqa: E731
+        return [fill(x) for x in spec["run"][:1] + args + spec["run"][1:]]
     if agent == "agy":
         return ["agy", "-p", brief, "--mode", "accept-edits" if write else "plan", "--output-format", "json",
                 *opt("--conversation", session), *opt("--effort", effort), *opt("--model", model)]
@@ -175,8 +232,14 @@ def with_tempfile(fn):
         out.unlink(missing_ok=True)
 
 
-def call(agent: str, brief: str, a, model: str | None) -> dict:
-    cmd = lambda out="", session=a.session: build_cmd(agent, brief, a.write, model, a.effort, session, out)  # noqa: E731
+def call(agent: str, brief: str, a, model: str | None, effort: str | None = None) -> dict:
+    cmd = lambda out="", session=a.session: build_cmd(agent, brief, a.write, model, effort, session, out)  # noqa: E731
+
+    if agent not in BUILTIN:  # custom: plain stdout, no tokens or session
+        r = run(cmd(), a.timeout)
+        if r.returncode == 0:
+            return result(answer=r.stdout.strip(), model=model)
+        return result(model=model, error=f"exit {r.returncode}: {r.stderr.strip()[-500:]}")
 
     if agent == "agy":
         r = run(cmd(), a.timeout)
@@ -244,18 +307,43 @@ def changed_files() -> list[str] | None:
     return [f for f in files if f not in skipped]
 
 
+def attempts(a, cfg: dict) -> tuple[list, str | None]:
+    """(agent, model, effort) to try in order, and the tier when the agent is auto."""
+    if a.agent != "auto":
+        tries = [(a.agent, a.model, a.effort)]
+        if a.agent == "agy" and a.model is None and not a.session:
+            tries.append(("agy", AGY_FALLBACK_MODEL, a.effort))  # separate quota pool
+        return tries, None
+    tier = role_tier(roles()[a.role]) if a.role else "standard"
+    tries = [(ag, a.model or m, a.effort or e) for ag, m, e in (cfg["tiers"] or default_tiers(cfg)).get(tier, [])
+             if (ag in BUILTIN or ag in cfg["custom"]) and shutil.which(executable(ag, cfg))]
+    if a.write:
+        tries = [t for t in tries if can_write(t[0], cfg)]
+    return tries, tier
+
+
 def dispatch(a) -> dict:
-    agent = a.agent
-    if a.write and agent == "copilot":
-        return result(error="copilot --write not supported yet (needs a verified --allow-tool rule)", rc=2)
+    cfg = load_config()
+    known = [*BUILTIN, *cfg["custom"]]
+    if a.agent != "auto" and a.agent not in known:
+        return result(error=f"unknown agent '{a.agent}'. Available: auto, {', '.join(known)}", rc=2)
+    if a.agent == "auto" and a.session:
+        return result(error="--session needs the agent printed with the first answer, not auto", rc=2)
+    if a.write and a.agent != "auto" and not can_write(a.agent, cfg):
+        why = "needs a verified --allow-tool rule" if a.agent == "copilot" else "no write_args in its config"
+        return result(error=f"{a.agent} --write not supported ({why})", rc=2)
+    if a.effort and a.agent in BUILTIN:
+        allowed = cfg["detected"].get(a.agent, {}).get("efforts") or EFFORTS
+        if a.effort not in allowed:
+            return result(error=f"--effort {a.effort} not supported by {a.agent}. Use: {', '.join(allowed)}", rc=2)
     # a resumed session has already read the project files
     brief = a.brief + ("" if a.session else READ_FIRST) + RULES
     if a.role:
-        known = roles()
-        if a.role not in known:
-            found = ", ".join(sorted(known)) or "(no AI_ORCHESTRATION folder found; re-run install.py)"
+        known_roles = roles()
+        if a.role not in known_roles:
+            found = ", ".join(sorted(known_roles)) or "(no AI_ORCHESTRATION folder found; re-run install.py)"
             return result(error=f"unknown role '{a.role}'. Available: {found}", rc=2)
-        f = known[a.role]
+        f = known_roles[a.role]
         try:
             f = f.relative_to(ROOT)
         except ValueError:
@@ -266,8 +354,10 @@ def dispatch(a) -> dict:
         if not files:
             return result(error="--diff: no changed files (or not a git repo with a HEAD commit)", rc=2)
         brief += " Các file thay đổi: " + ", ".join(files) + "."
-    if agent == "agy":
-        brief += AGY_SUFFIX
+    tries, tier = attempts(a, cfg)
+    if not tries:
+        return result(error=f"no usable agent for tier '{tier}'{' with --write' if a.write else ''}"
+                            " (run probe.py, or edit the tier list in panel.py)", rc=2)
 
     lock = ROOT / ".handoff" / "write.lock"
     if a.write:
@@ -276,24 +366,27 @@ def dispatch(a) -> dict:
             fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
             return result(error=f"another worker is writing (lock: {lock}; delete it if stale)", rc=2)
-        os.write(fd, f"{agent} pid={os.getpid()} {time.ctime()}\n".encode())
+        os.write(fd, f"{a.agent} pid={os.getpid()} {time.ctime()}\n".encode())
         os.close(fd)
     try:
-        res = call(agent, brief, a, a.model)
-        if agent == "agy" and res["answer"] is None and a.model is None and not a.session \
-                and ("quota reached" in res["error"] or "RESOURCE_EXHAUSTED" in res["error"]):
-            print(f"[agy default model out of quota; retrying on {AGY_FALLBACK_MODEL}]", file=sys.stderr)
-            res = call(agent, brief, a, AGY_FALLBACK_MODEL)
-        return res
+        for i, (agent, model, effort) in enumerate(tries):
+            res = call(agent, brief + (AGY_SUFFIX if agent == "agy" else ""), a, model, effort)
+            res.update(agent=agent, effort=effort, tier=tier, tries=i + 1)
+            if res["answer"] is not None or i + 1 == len(tries) or not any(m in res["error"] for m in RETRY_ON):
+                return res
+            nxt = tries[i + 1]
+            print(f"[{agent} {model or ''} failed: {res['error'][:120]}; retrying on {nxt[0]} {nxt[1] or ''}]",
+                  file=sys.stderr)
     finally:
         if a.write:
             lock.unlink(missing_ok=True)
 
 
-def log(a, info: dict, error: str) -> None:
+def log(a, info: dict, res: dict) -> None:
     """One line per call in .handoff/log.jsonl; the brief is left out (it may hold secrets)."""
-    line = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **info, "effort": a.effort, "role": a.role,
-            "write": a.write, "diff": a.diff, "error": (error or "")[:200] or None}
+    line = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **info, "effort": res.get("effort", a.effort),
+            "role": a.role, "tier": res.get("tier"), "tries": res.get("tries"), "write": a.write, "diff": a.diff,
+            "error": (res["error"] or "")[:200] or None}
     try:
         (ROOT / ".handoff").mkdir(exist_ok=True)
         with open(ROOT / ".handoff" / "log.jsonl", "a", encoding="utf-8") as f:
@@ -305,11 +398,11 @@ def log(a, info: dict, error: str) -> None:
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")  # Windows console default (cp1252) cannot print Vietnamese
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("agent", nargs="?", choices=("agy", "codex", "kiro", "copilot"))
+    p.add_argument("agent", nargs="?", help="auto, agy, codex, kiro, copilot or a custom agent")
     p.add_argument("brief", nargs="?")
     p.add_argument("--write", action="store_true")
     p.add_argument("--model")
-    p.add_argument("--effort", choices=("low", "medium", "high", "xhigh"))
+    p.add_argument("--effort")
     p.add_argument("--session")
     p.add_argument("--role")
     p.add_argument("--diff", action="store_true")
@@ -327,18 +420,20 @@ def main() -> int:
     t0 = time.monotonic()
     res = dispatch(a)
     rc = res["rc"] if res["rc"] is not None else (0 if res["answer"] is not None else 1)
-    info = {"agent": a.agent, "model": res["model"], "seconds": round(time.monotonic() - t0, 1),
+    info = {"agent": res.get("agent") or a.agent, "model": res["model"], "seconds": round(time.monotonic() - t0, 1),
             "exit_code": rc, "session": res["session"], "tokens": res["tokens"]}
     if rc != 2:  # usage errors never reached a worker
-        log(a, info, res["error"])
+        log(a, info, res)
     if a.json:
         print(json.dumps({**info, "answer": res["answer"], "error": res["error"] or None}, ensure_ascii=False))
     elif res["answer"] is not None:
         print(res["answer"])
         if res["session"]:
             print(f"session: {res['session']}")
+        if a.agent == "auto":
+            print(f"agent: {res['agent']}")
     else:
-        print(res["error"] if rc == 2 else f"{a.agent} failed: {res['error']}")
+        print(res["error"] if rc == 2 else f"{res.get('agent') or a.agent} failed: {res['error']}")
     return rc
 
 

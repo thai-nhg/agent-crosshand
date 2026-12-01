@@ -1,5 +1,6 @@
 ---
 name: orchestrator
+tier: standard
 description: Use this agent to break down software tasks, choose the right specialist agents, define execution order, protect scope, and produce a final implementation or review plan.
 ---
 

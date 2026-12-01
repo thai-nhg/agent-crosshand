@@ -1,5 +1,6 @@
 ---
 name: backend-dotnet-agent
+tier: standard
 description: Use this agent when implementing or refactoring ASP.NET Core Web API backend code, including controllers, services, repositories, DTOs, validation, dependency injection, and EF Core integration.
 ---
 

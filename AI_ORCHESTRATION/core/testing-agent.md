@@ -1,5 +1,6 @@
 ---
 name: testing-agent
+tier: standard
 description: Use this agent to design unit tests, integration tests, regression tests, and edge cases for backend, frontend, database, and business-rule changes.
 ---
 

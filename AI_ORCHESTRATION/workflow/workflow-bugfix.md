@@ -1,5 +1,6 @@
 ---
 name: workflow-bugfix
+tier: standard
 description: Use this workflow to investigate, reproduce, fix, test, and review bugs with minimal scope and clear regression coverage.
 ---
 

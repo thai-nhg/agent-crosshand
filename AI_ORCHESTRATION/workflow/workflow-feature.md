@@ -1,5 +1,6 @@
 ---
 name: workflow-feature
+tier: standard
 description: Use this workflow to implement a new feature safely from requirement clarification through architecture planning, implementation, testing, review, and final verification.
 ---
 

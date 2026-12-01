@@ -12,10 +12,11 @@ Shared context for every agent (Claude Code, Codex, Antigravity, Kiro, Copilot).
 
 ## Dispatch (Claude Code = orchestrator)
 Call other agent CLIs directly via Bash (use run_in_background to run several in parallel):
-`uv run .claude/delegate.py <agy|codex|kiro|copilot> "<brief>" [--write] [--model <id>] [--effort <lvl>] [--session <id>] [--role <name>] [--diff] [--json] [--timeout <s>]`
+`uv run .claude/delegate.py <auto|agy|codex|kiro|copilot|custom> "<brief>" [--write] [--model <id>] [--effort <lvl>] [--session <id>] [--role <name>] [--diff] [--json] [--timeout <s>]`
 It prints only the answer and is read-only unless `--write`. Use it instead of wrapper subagents (~11k tokens of overhead each).
 The answer ends with `session: <id>`: pass `--session <id>` for a follow-up in the same conversation (no re-reading the project); always by explicit id, since parallel runs share "latest". `--write` holds `.handoff/write.lock`, so a second writer fails fast. `--json` adds model, seconds, exit code and tokens; every call also appends that line to `.handoff/log.jsonl`. `--diff` leaves out secret-looking files (.env, keys, service-account JSON) and warns on stderr. Workers must cite file:line and how they checked; still verify each finding before acting on it.
 `--role` points the worker at a role file in `.claude/AI_ORCHESTRATION/` (`--list-roles` prints them): orchestrator, requirement, architecture, reviewer, testing, backend-dotnet, frontend-react, database, workflow-feature, workflow-bugfix, workflow-code-review, workflow-cicd-review.
+`auto` instead of an agent name picks one from the role's `tier:` (requirement/architecture = deep, others = standard; no role = standard), using this machine's priority list in `~/.ai-orchestration/agents.json`. On a quota/login error it moves to the next entry; the answer then ends with `agent: <name>`, use that name (not auto) with `--session`. `uv run .claude/probe.py` rescans the installed CLIs and their models (no AI call). `uv run .claude/panel.py` opens a localhost page to see agents and models, reorder the priority list, add an agent the probe cannot find, and read `.handoff/log.jsonl`. To add a new CLI for the user: read its `--help`, find the headless prompt flag and a read-only flag, then add it in the panel (Agents tab) or under `custom` in agents.json.
 
 | Agent | CLI | Good for |
 |---|---|---|
