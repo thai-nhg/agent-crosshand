@@ -162,7 +162,8 @@ class DelegateArgs(unittest.TestCase):
 
 class Install(unittest.TestCase):
     def test_install_twice_then_roles_work_in_project(self):
-        with tempfile.TemporaryDirectory() as d:
+        # Windows can briefly lock files of the child processes; a leftover temp dir is harmless
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             proj = Path(d)
             for _ in range(2):
                 r = py(KIT / "scripts" / "install.py", str(proj), env={**os.environ, "PATH": ""})
