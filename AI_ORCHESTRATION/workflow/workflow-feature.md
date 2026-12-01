@@ -22,6 +22,20 @@ Default sequence:
 6. Orchestrator final summary
 ```
 
+## Lite Path
+Use it only when all three hold:
+- The change copies a pattern that already exists in the repo.
+- No database or schema change.
+- No change to a public API contract.
+
+Sequence:
+1. Orchestrator writes the requirement and design in `.handoff/STATE.md`, naming the copied pattern with file:line.
+2. Implementation.
+3. Orchestrator runs the tests.
+4. Reviewer Agent (paste the test output into the brief).
+
+Say in the reply that the lite path was used and why. If any condition turns out false mid-way, switch back to the default sequence.
+
 ## Step 1: Requirement Analysis
 Use: `core/requirement-agent.md`
 

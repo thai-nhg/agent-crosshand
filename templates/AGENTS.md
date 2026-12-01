@@ -14,8 +14,8 @@ Shared context for every agent (Claude Code, Codex, Antigravity, Kiro, Copilot).
 Call other agent CLIs directly via Bash (use run_in_background to run several in parallel):
 `uv run .claude/delegate.py <agy|codex|kiro|copilot> "<brief>" [--write] [--model <id>] [--effort <lvl>] [--session <id>] [--role <name>] [--diff] [--json] [--timeout <s>]`
 It prints only the answer and is read-only unless `--write`. Use it instead of wrapper subagents (~11k tokens of overhead each).
-The answer ends with `session: <id>`: pass `--session <id>` for a follow-up in the same conversation (no re-reading the project); always by explicit id, since parallel runs share "latest". `--write` holds `.handoff/write.lock`, so a second writer fails fast. `--json` adds model, seconds, exit code and tokens. Workers must cite file:line and how they checked; still verify each finding before acting on it.
-`--role` points the worker at a role file in AI_ORCHESTRATION/: orchestrator, requirement, architecture, reviewer, testing, backend-dotnet, frontend-react, database, workflow-feature, workflow-bugfix, workflow-code-review, workflow-cicd-review.
+The answer ends with `session: <id>`: pass `--session <id>` for a follow-up in the same conversation (no re-reading the project); always by explicit id, since parallel runs share "latest". `--write` holds `.handoff/write.lock`, so a second writer fails fast. `--json` adds model, seconds, exit code and tokens; every call also appends that line to `.handoff/log.jsonl`. `--diff` leaves out secret-looking files (.env, keys, service-account JSON) and warns on stderr. Workers must cite file:line and how they checked; still verify each finding before acting on it.
+`--role` points the worker at a role file in `.claude/AI_ORCHESTRATION/` (`--list-roles` prints them): orchestrator, requirement, architecture, reviewer, testing, backend-dotnet, frontend-react, database, workflow-feature, workflow-bugfix, workflow-code-review, workflow-cicd-review.
 
 | Agent | CLI | Good for |
 |---|---|---|
@@ -29,3 +29,5 @@ Rules:
 - Brief = goal, relevant files, definition of done, "reply in <=15 lines".
 - Only one worker may write files at a time, only if the brief says so; then check `git diff`.
 - On quota/login error, report it and switch to another worker.
+- If you skip a workflow step or a worker call you announced, say so in the reply right away and note it with the reason in `.handoff/STATE.md`.
+- Workers cannot run build/test (read-only sandbox). Run the tests yourself and paste the command and the relevant output (pass/fail counts, errors) into the brief. To let a worker write test files, use `--write` and limit the brief to the test folder.

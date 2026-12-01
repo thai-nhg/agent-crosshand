@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 KIT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(KIT / "scripts"))
@@ -27,11 +28,39 @@ class DelegateRuntime(unittest.TestCase):
             self.assertIn("lock", r.stdout)
             self.assertTrue((Path(d) / ".handoff" / "write.lock").exists())  # someone else's lock stays
 
-    def test_json_reports_missing_cli(self):
-        r = py(KIT / "scripts" / "delegate.py", "codex", "hi", "--json", env={**os.environ, "PATH": ""})
-        j = json.loads(r.stdout)
-        self.assertEqual((j["agent"], j["exit_code"]), ("codex", 1))
-        self.assertIn("not found", j["error"])
+    def test_json_reports_missing_cli_and_logs_one_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = py(KIT / "scripts" / "delegate.py", "codex", "secret brief", "--json", cwd=Path(d),
+                   env={**os.environ, "PATH": ""})
+            j = json.loads(r.stdout)
+            self.assertEqual((j["agent"], j["exit_code"]), ("codex", 1))
+            self.assertIn("not found", j["error"])
+            lines = (Path(d) / ".handoff" / "log.jsonl").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 1)
+            entry = json.loads(lines[0])
+            for k in ("ts", "agent", "model", "effort", "role", "write", "diff", "seconds", "exit_code", "tokens"):
+                self.assertIn(k, entry)
+            self.assertNotIn("secret brief", lines[0])
+
+    def test_diff_skips_secret_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            git = lambda *c: subprocess.run(["git", *c], cwd=root, capture_output=True, check=True)  # noqa: E731
+            git("init", "-q")
+            git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "x")
+            (root / ".env").write_text("K=1", encoding="utf-8")
+            (root / "svc-123.json").write_text('{"private_key": "x"}', encoding="utf-8")
+            (root / "data.json").write_text('{"a": 1}', encoding="utf-8")
+            (root / "a.py").write_text("x = 1", encoding="utf-8")
+            old = delegate.ROOT
+            delegate.ROOT = root
+            try:
+                with mock.patch("delegate.run", wraps=lambda cmd, t: subprocess.run(
+                        cmd, cwd=root, capture_output=True, text=True)):
+                    files = delegate.changed_files()
+            finally:
+                delegate.ROOT = old
+            self.assertEqual(sorted(files), ["a.py", "data.json"])
 
     def test_diff_outside_git_is_usage_error(self):
         with tempfile.TemporaryDirectory() as d:
@@ -102,6 +131,16 @@ class DelegateArgs(unittest.TestCase):
         self.assertIn("reviewer", r.stdout)
         self.assertIn("workflow-bugfix", r.stdout)
         self.assertNotIn("README", r.stdout)  # top-level docs are not roles
+
+    def test_list_roles(self):
+        r = py(KIT / "scripts" / "delegate.py", "--list-roles")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("reviewer", r.stdout)
+        self.assertIn("reviewer-agent.md", r.stdout)
+
+    def test_missing_brief_is_usage_error(self):
+        r = py(KIT / "scripts" / "delegate.py", "agy")
+        self.assertEqual(r.returncode, 2)
 
 
 class Install(unittest.TestCase):

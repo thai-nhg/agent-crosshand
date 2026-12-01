@@ -5,12 +5,15 @@ Usage: uv run <path>/delegate.py <agy|codex|kiro|copilot> "<brief>" [--write] [-
 Runs in the current directory (the project root). The answer ends with a `session: <id>` line;
 pass it back as --session to continue that conversation instead of starting a new one.
 For agy without --model, a quota error is retried once on AGY_FALLBACK_MODEL (separate quota pool).
---role points the worker at a role file in AI_ORCHESTRATION/ (e.g. reviewer, testing, workflow-bugfix).
---diff appends the changed files (git diff HEAD + untracked) to the brief.
+--role points the worker at a role file (installed: .claude/AI_ORCHESTRATION/; kit repo: AI_ORCHESTRATION/).
+--list-roles prints the available role names and files.
+--diff appends the changed files (git diff HEAD + untracked) to the brief, minus secret-looking files.
+Every call appends one line {ts, agent, model, seconds, tokens, ...} to .handoff/log.jsonl (never the brief).
 --write takes .handoff/write.lock so only one worker writes at a time.
 --json prints {agent, model, seconds, exit_code, session, tokens, answer, error}.
 """
 import argparse
+import fnmatch
 import json
 import os
 import shutil
@@ -25,7 +28,7 @@ ROOT = Path.cwd()
 READ_FIRST = " Đọc AGENTS.md và .handoff/STATE.md trước nếu có."
 RULES = (" Mỗi phát hiện ghi file:line, cách đã kiểm chứng và độ chắc chắn (cao/trung bình/thấp);"
          " với hành vi framework/thư viện, đọc tài liệu hoặc mã nguồn local (vd node_modules, docs) trước khi khẳng định,"
-         " chưa kiểm được thì ghi rõ là giả thuyết. Trả lời tối đa 15 dòng.")
+         " chưa kiểm được thì ghi rõ là giả thuyết. Không mở file .env, key hay credential. Trả lời tối đa 15 dòng.")
 # agy runs headless: shell/MCP calls need an approval it cannot get, so steer it to file reads
 AGY_SUFFIX = " Chỉ đọc đúng các file được nêu trong yêu cầu bằng view_file; không chạy lệnh shell, không dùng MCP."
 AGY_FALLBACK_MODEL = os.environ.get("AGY_FALLBACK_MODEL", "claude-sonnet-4-6")
@@ -207,6 +210,25 @@ def call(agent: str, brief: str, a, model: str | None) -> dict:
     return {**res, "error": f"exit {r.returncode}: {r.stderr.strip()[-500:]}"}
 
 
+SECRET_GLOBS = (".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*",
+                "*credential*", "*secret*")
+
+
+def sensitive(path: str) -> bool:
+    name = Path(path).name.lower()
+    if name == ".env.example":
+        return False
+    if any(fnmatch.fnmatch(name, g) for g in SECRET_GLOBS):
+        return True
+    if name.endswith(".json"):  # service-account keys have arbitrary names
+        try:
+            with open(ROOT / path, "rb") as f:
+                return b'"private_key"' in f.read(65536)
+        except OSError:
+            return False
+    return False
+
+
 def changed_files() -> list[str] | None:
     files = []
     for cmd in (["git", "diff", "--name-only", "HEAD"], ["git", "ls-files", "--others", "--exclude-standard"]):
@@ -214,7 +236,12 @@ def changed_files() -> list[str] | None:
         if r.returncode:
             return None
         files += r.stdout.splitlines()
-    return list(dict.fromkeys(f for f in files if f))
+    files = list(dict.fromkeys(f for f in files if f))
+    skipped = [f for f in files if sensitive(f)]
+    if skipped:
+        print(f"[--diff] skipped {len(skipped)} sensitive file(s): {', '.join(skipped)}. Add them to .gitignore.",
+              file=sys.stderr)
+    return [f for f in files if f not in skipped]
 
 
 def dispatch(a) -> dict:
@@ -263,11 +290,23 @@ def dispatch(a) -> dict:
             lock.unlink(missing_ok=True)
 
 
+def log(a, info: dict, error: str) -> None:
+    """One line per call in .handoff/log.jsonl; the brief is left out (it may hold secrets)."""
+    line = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **info, "effort": a.effort, "role": a.role,
+            "write": a.write, "diff": a.diff, "error": (error or "")[:200] or None}
+    try:
+        (ROOT / ".handoff").mkdir(exist_ok=True)
+        with open(ROOT / ".handoff" / "log.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(line, ensure_ascii=False) + "\n")
+    except OSError as e:
+        print(f"[log] could not write .handoff/log.jsonl: {e}", file=sys.stderr)
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")  # Windows console default (cp1252) cannot print Vietnamese
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("agent", choices=("agy", "codex", "kiro", "copilot"))
-    p.add_argument("brief")
+    p.add_argument("agent", nargs="?", choices=("agy", "codex", "kiro", "copilot"))
+    p.add_argument("brief", nargs="?")
     p.add_argument("--write", action="store_true")
     p.add_argument("--model")
     p.add_argument("--effort", choices=("low", "medium", "high", "xhigh"))
@@ -276,15 +315,24 @@ def main() -> int:
     p.add_argument("--diff", action="store_true")
     p.add_argument("--timeout", type=int, default=900)
     p.add_argument("--json", action="store_true")
+    p.add_argument("--list-roles", action="store_true")
     a = p.parse_args()  # bad args -> usage + exit 2
+    if a.list_roles:
+        for name, f in sorted(roles().items()):
+            print(f"{name:22} {f}")
+        return 0
+    if not (a.agent and a.brief):
+        p.error("agent and brief are required")
 
     t0 = time.monotonic()
     res = dispatch(a)
     rc = res["rc"] if res["rc"] is not None else (0 if res["answer"] is not None else 1)
+    info = {"agent": a.agent, "model": res["model"], "seconds": round(time.monotonic() - t0, 1),
+            "exit_code": rc, "session": res["session"], "tokens": res["tokens"]}
+    if rc != 2:  # usage errors never reached a worker
+        log(a, info, res["error"])
     if a.json:
-        print(json.dumps({"agent": a.agent, "model": res["model"], "seconds": round(time.monotonic() - t0, 1),
-                          "exit_code": rc, "session": res["session"], "tokens": res["tokens"],
-                          "answer": res["answer"], "error": res["error"] or None}, ensure_ascii=False))
+        print(json.dumps({**info, "answer": res["answer"], "error": res["error"] or None}, ensure_ascii=False))
     elif res["answer"] is not None:
         print(res["answer"])
         if res["session"]:

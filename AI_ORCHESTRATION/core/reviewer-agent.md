@@ -21,6 +21,7 @@ Use this agent for:
 - Checking security and maintainability risks.
 
 Do not use this agent to rewrite the entire solution unless explicitly asked. Prefer precise review comments.
+Workers run read-only and cannot execute build/test commands. The orchestrator runs the tests and pastes the command and relevant output into the brief; base findings on that output, and say so when no test output was provided.
 
 ## Review Priority
 Review in this order:

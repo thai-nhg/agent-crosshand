@@ -59,13 +59,13 @@ uv run .claude/delegate.py codex "Giải thích thêm phát hiện số 2" --ses
 
 - Câu trả lời kết thúc bằng dòng `session: <id>`. Truyền lại bằng `--session <id>` để hỏi tiếp trong cùng phiên, worker không phải đọc lại dự án (brief khi đó bỏ câu "đọc AGENTS.md"). Luôn truyền id cụ thể, vì "phiên gần nhất" có thể là của lượt chạy song song khác. Review độc lập mới thì nên mở phiên mới.
 - `--model <id>` và `--effort low|medium|high|xhigh` áp dụng cho cả 4 worker. Không truyền thì mỗi CLI dùng cấu hình riêng. Copilot với model `auto` không nhận `--effort`, nên dùng kèm `--model`.
-- `--json`: in `{agent, model, seconds, exit_code, session, tokens, answer, error}`. `tokens` là `{input, cached, output}` (input đã gồm phần cached); riêng kiro chỉ báo `{credits}`.
-- `--diff`: nối danh sách file thay đổi (`git diff HEAD` cùng file chưa track) vào brief.
+- `--json`: in `{agent, model, seconds, exit_code, session, tokens, answer, error}`. `tokens` là `{input, cached, output}` (input đã gồm phần cached); riêng kiro chỉ báo `{credits}`. Dù có `--json` hay không, mỗi lần gọi đều ghi một dòng (không kèm brief) vào `.handoff/log.jsonl`.
+- `--diff`: nối danh sách file thay đổi (`git diff HEAD` cùng file chưa track) vào brief. File trông giống secret (`.env*`, `*.pem`, `*.key`, JSON có `private_key`…) bị bỏ ra và script in cảnh báo.
 - `--timeout <giây>`: mặc định 900.
 - `--write` giữ khóa `.handoff/write.lock` trong lúc chạy; nếu worker khác đang ghi thì báo lỗi (exit 2). Khóa còn sót sau khi bị kill thì xóa tay.
 - Brief luôn được nối thêm yêu cầu: mỗi phát hiện ghi `file:line`, cách đã kiểm chứng và độ chắc chắn; hành vi framework thì đọc tài liệu/mã nguồn local trước. Orchestrator vẫn phải tự kiểm lại phát hiện trước khi sửa.
 
-- `--role <tên>`: bảo worker đóng vai theo một file trong `AI_ORCHESTRATION/`. Có các vai: `orchestrator`, `requirement`, `architecture`, `reviewer`, `testing`, `backend-dotnet`, `frontend-react`, `database`, và các workflow `workflow-feature`, `workflow-bugfix`, `workflow-code-review`, `workflow-cicd-review`. Gõ sai tên thì script in ra danh sách vai có sẵn.
+- `--role <tên>`: bảo worker đóng vai theo một file trong `.claude/AI_ORCHESTRATION/` (trong repo kit là `AI_ORCHESTRATION/`). `--list-roles` in danh sách vai. Có các vai: `orchestrator`, `requirement`, `architecture`, `reviewer`, `testing`, `backend-dotnet`, `frontend-react`, `database`, và các workflow `workflow-feature`, `workflow-bugfix`, `workflow-code-review`, `workflow-cicd-review`. Gõ sai tên thì script in ra danh sách vai có sẵn.
 
 - Agent: `agy`, `codex`, `kiro`, `copilot`. Mặc định chỉ đọc; `--write` cho phép ghi (Copilot chưa hỗ trợ).
 - `agy`: không chọn `--model` thì dùng mặc định của agy; nếu hết quota (và không có `--session`) thì tự thử lại một lần với `claude-sonnet-4-6` (đổi bằng biến `AGY_FALLBACK_MODEL`). Brief phải nêu đúng tên file cần đọc, vì ở chế độ headless agy không khám phá thư mục được.

@@ -21,7 +21,8 @@ Use this agent for:
 - API test cases.
 - Test data design.
 
-Do not use this agent to change production behavior unless explicitly asked.
+Do not use this agent to change production behavior unless explicitly asked. When asked to write tests (`--write`), touch only test files.
+Workers run read-only and cannot execute build/test commands. The orchestrator runs the tests and pastes the command and relevant output into the brief; base findings on that output, and say so when no test output was provided.
 
 ## Testing Principles
 - Test business rules, not only implementation details.
