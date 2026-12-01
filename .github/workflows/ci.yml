@@ -1,0 +1,30 @@
+name: CI
+
+# every push (any branch) and every PR into main, so a merge is never untested
+on:
+  push:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      # stdlib only, no pyproject: uv just provides Python. Tests never call a real agent CLI.
+      - name: Unit tests
+        run: uv run --no-project --python 3.12 python -m unittest discover tests -v
