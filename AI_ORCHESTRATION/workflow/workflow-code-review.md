@@ -1,5 +1,6 @@
 ---
 name: workflow-code-review
+tier: standard
 description: Use this workflow to review code changes before commit, merge, or release, independent of whether the hosting platform calls it PR, MR, or another review process.
 ---
 

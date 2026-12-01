@@ -1,5 +1,6 @@
 ---
 name: database-agent
+tier: standard
 description: Use this agent when designing or reviewing relational database changes, EF Core entities, Fluent API configuration, migrations, seed data, constraints, indexes, and data integrity rules.
 ---
 

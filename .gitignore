@@ -68,3 +68,6 @@ temp/
 # Local agent state and permissions (per machine)
 .handoff/
 .claude/
+
+# Browser automation output (Playwright MCP screenshots/snapshots)
+.playwright-mcp/

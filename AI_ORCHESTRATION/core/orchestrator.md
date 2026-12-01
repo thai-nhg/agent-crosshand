@@ -1,5 +1,6 @@
 ---
 name: orchestrator
+tier: standard
 description: Use this agent to break down software tasks, choose the right specialist agents, define execution order, protect scope, and produce a final implementation or review plan.
 ---
 
@@ -70,6 +71,7 @@ If the source of truth is unclear, stop and state the uncertainty.
 - If a task touches API contract and frontend, include both Backend Agent and Frontend Agent.
 - If a task is risky, require Reviewer Agent before final approval.
 - If output from two agents conflicts, surface the conflict and propose a decision.
+- If you skip a step of the chosen workflow, or do not call an agent you said you would, say so in the reply right away and record it with the reason in `.handoff/STATE.md`. Skipping silently is not allowed.
 
 ## Default Execution Patterns
 

@@ -16,11 +16,11 @@ Run them in order and report the result of each step in one line. Ask the user o
 ```
 uv run <kit>/scripts/install.py <project>
 ```
-This creates `<project>/.claude/` (delegate.py + role docs), plus `AGENTS.md`, `CLAUDE.md` and `.handoff/STATE.md` if they are missing, and adds `.handoff/` to the project's `.gitignore`. It never overwrites the project's own files except `.claude/delegate.py` and `.claude/AI_ORCHESTRATION/`.
+This creates `<project>/.claude/` (delegate.py, probe.py, panel.py + role docs), probes the agent CLIs on this machine into `~/.ai-orchestration/agents.json` (no AI call), plus `AGENTS.md`, `CLAUDE.md` and `.handoff/STATE.md` if they are missing, and adds `.handoff/` to the project's `.gitignore`. It never overwrites the project's own files except the three scripts in `.claude/` and `.claude/AI_ORCHESTRATION/`. Report the probe summary it prints (agents found, model counts, any not found).
 
 ## 3. Permission rule (Claude Code only)
-In `<project>/.claude/settings.json`, add `"Bash(uv run .claude/delegate.py:*)"` to `permissions.allow`:
-- If the file is missing, create it as `{"permissions": {"allow": ["Bash(uv run .claude/delegate.py:*)"]}}`.
+In `<project>/.claude/settings.json`, add `"Bash(uv run .claude/delegate.py:*)"` and `"Bash(uv run .claude/probe.py:*)"` to `permissions.allow`:
+- If the file is missing, create it as `{"permissions": {"allow": ["Bash(uv run .claude/delegate.py:*)", "Bash(uv run .claude/probe.py:*)"]}}`.
 - If it exists, merge the rule in and keep every existing key.
 
 ## 4. Fill in the project section
@@ -32,6 +32,8 @@ From `<project>`, for each worker found in step 1:
 uv run .claude/delegate.py <agent> "Đọc AGENTS.md và tóm tắt trong 2 dòng"
 ```
 Report OK, or the error for each worker (a login or quota error means the user must sign in to that CLI).
+
+Then tell the user: `uv run .claude/panel.py` opens a local page to change which agent/model each tier prefers and to add an agent the probe did not find. If they skip it, the defaults from the probe are used.
 
 ## Update later
 `git -C <kit> pull`, then run step 2 again.

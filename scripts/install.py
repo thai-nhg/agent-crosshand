@@ -1,12 +1,14 @@
 """Install the delegation kit into a project.
 
 Usage: uv run scripts/install.py <project-dir>
-Copies delegate.py and AI_ORCHESTRATION/ (role docs) into <project>/.claude/ (overwritten on re-run) and creates AGENTS.md, CLAUDE.md and
+Copies delegate.py, probe.py, panel.py and AI_ORCHESTRATION/ (role docs) into <project>/.claude/ (overwritten on
+re-run), probes this machine's agent CLIs into ~/.ai-orchestration/agents.json, and creates AGENTS.md, CLAUDE.md and
 .handoff/STATE.md only if missing (an existing AGENTS.md just gets the Dispatch section appended),
 and adds `.handoff/` to the project's .gitignore.
 Never touches settings.json: it prints the permission rule for you to add.
 """
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -23,8 +25,9 @@ def main() -> int:
         return 2
 
     (target / ".claude").mkdir(exist_ok=True)
-    shutil.copy2(KIT / "scripts" / "delegate.py", target / ".claude" / "delegate.py")
-    print("updated  .claude/delegate.py")
+    for script in ("delegate.py", "probe.py", "panel.py"):
+        shutil.copy2(KIT / "scripts" / script, target / ".claude" / script)
+        print(f"updated  .claude/{script}")
     shutil.copytree(KIT / "AI_ORCHESTRATION", target / ".claude" / "AI_ORCHESTRATION", dirs_exist_ok=True)
     print("updated  .claude/AI_ORCHESTRATION/ (roles for --role)")
 
@@ -61,7 +64,12 @@ def main() -> int:
     elif "@AGENTS.md" not in claude_md.read_text(encoding="utf-8"):
         print("NOTE: add the line `@AGENTS.md` to your CLAUDE.md so Claude Code loads it")
 
-    print('\nAdd to .claude/settings.json (permissions.allow):\n  "Bash(uv run .claude/delegate.py:*)"')
+    print("\nProbing agent CLIs on this machine (no AI call):", flush=True)
+    subprocess.run([sys.executable, str(target / ".claude" / "probe.py")], cwd=target)
+    print("Edit the priority list or add an agent: uv run .claude/panel.py")
+
+    print('\nAdd to .claude/settings.json (permissions.allow):\n  "Bash(uv run .claude/delegate.py:*)"\n'
+          '  "Bash(uv run .claude/probe.py:*)"')
     return 0
 
 
