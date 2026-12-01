@@ -16,8 +16,9 @@ If the user asks to set up, install, or use this kit in a project, follow `SETUP
 
 ## Dispatch (Claude Code = orchestrator)
 Call workers directly via Bash (use run_in_background to run several in parallel):
-`uv run scripts/delegate.py <agy|codex|kiro|copilot> "<brief>" [--write] [--model <id>] [--role <name>]`
+`uv run scripts/delegate.py <agy|codex|kiro|copilot> "<brief>" [--write] [--model <id>] [--effort <lvl>] [--session <id>] [--role <name>] [--diff] [--json] [--timeout <s>]`
 It prints only the answer and is read-only unless `--write`. Use it instead of wrapper subagents (~11k tokens of overhead each).
+The answer ends with `session: <id>`: pass `--session <id>` for a follow-up in the same conversation (no re-reading the project); always by explicit id, since parallel runs share "latest". `--write` holds `.handoff/write.lock`, so a second writer fails fast. `--json` adds model, seconds, exit code and tokens. Workers must cite file:line and how they checked; still verify each finding before acting on it.
 `--role` points the worker at a role file in AI_ORCHESTRATION/: orchestrator, requirement, architecture, reviewer, testing, backend-dotnet, frontend-react, database, workflow-feature, workflow-bugfix, workflow-code-review, workflow-cicd-review.
 
 | Agent | CLI | Good for |
