@@ -168,6 +168,8 @@ class Install(unittest.TestCase):
         # Windows can briefly lock files of the child processes; a leftover temp dir is harmless
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             proj = Path(d)
+            (proj / ".claude/commands").mkdir(parents=True)
+            (proj / ".claude/commands/aio.md").write_text("old single command", encoding="utf-8")
             for _ in range(2):
                 r = py(KIT / "scripts" / "install.py", str(proj), env={**os.environ, "PATH": ""})
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -175,8 +177,10 @@ class Install(unittest.TestCase):
             self.assertEqual((proj / "AGENTS.md").read_text(encoding="utf-8").count("## Dispatch"), 1)
             self.assertEqual((proj / ".gitignore").read_text(encoding="utf-8").splitlines().count(".handoff/"), 1)
             for f in (".claude/delegate.py", ".claude/probe.py", ".claude/panel.py", "CLAUDE.md", ".handoff/STATE.md",
-                      ".claude/AI_ORCHESTRATION/core/reviewer-agent.md", ".claude/commands/aio.md", ".agents/skills/aio/SKILL.md"):
+                      ".claude/AI_ORCHESTRATION/core/reviewer-agent.md", ".claude/commands/aio-overview.md", ".claude/commands/aio-panel.md",
+                      ".claude/commands/aio-probe.md", ".agents/skills/aio/SKILL.md"):
                 self.assertTrue((proj / f).is_file(), f)
+            self.assertFalse((proj / ".claude/commands/aio.md").exists())
 
             # re-install refreshes role files
             role = proj / ".claude/AI_ORCHESTRATION/core/reviewer-agent.md"

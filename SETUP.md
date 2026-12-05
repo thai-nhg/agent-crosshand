@@ -16,7 +16,7 @@ Run them in order and report the result of each step in one line. Ask the user o
 ```
 uv run <kit>/scripts/install.py <project>
 ```
-This creates `<project>/.claude/` (delegate.py, probe.py, panel.py + role docs + the `/aio` command in `commands/aio.md`), `<project>/.agents/skills/aio/SKILL.md` (the same command for Codex and agy), probes the agent CLIs on this machine into `~/.ai-orchestration/agents.json` (no AI call), plus `AGENTS.md`, `CLAUDE.md` and `.handoff/STATE.md` if they are missing, and adds `.handoff/` to the project's `.gitignore`. It never overwrites the project's own files except the three scripts in `.claude/`, `.claude/commands/aio.md`, `.agents/skills/aio/` and `.claude/AI_ORCHESTRATION/`. Report the probe summary it prints (agents found, model counts, any not found).
+This creates `<project>/.claude/` (delegate.py, probe.py, panel.py + role docs + the `/aio-overview`, `/aio-panel`, `/aio-probe` commands in `commands/aio-*.md`), `<project>/.agents/skills/aio/SKILL.md` (the same commands for Codex and agy), probes the agent CLIs on this machine into `~/.ai-orchestration/agents.json` (no AI call), plus `AGENTS.md`, `CLAUDE.md` and `.handoff/STATE.md` if they are missing, and adds `.handoff/` to the project's `.gitignore`. It never overwrites the project's own files except the three scripts in `.claude/`, `.claude/commands/aio-*.md` (and an old `aio.md`, which it removes), `.agents/skills/aio/` and `.claude/AI_ORCHESTRATION/`. Report the probe summary it prints (agents found, model counts, any not found).
 
 ## 3. Permission rule (Claude Code only)
 In `<project>/.claude/settings.json`, add `"Bash(uv run .claude/delegate.py:*)"` and `"Bash(uv run .claude/probe.py:*)"` to `permissions.allow`:
@@ -33,7 +33,7 @@ uv run .claude/delegate.py <agent> "Đọc AGENTS.md và tóm tắt trong 2 dòn
 ```
 Report OK, or the error for each worker (a login or quota error means the user must sign in to that CLI).
 
-Then tell the user (do not open the panel for them): in Claude Code, `/aio overview` prints the agents and tier lists, `/aio panel` opens a local page to change which agent/model each tier prefers and to add an agent the probe did not find, `/aio probe` rescans the CLIs (restart Claude Code once so it sees the new command). Same in agy (`/aio overview`) and Codex (`$aio overview`). Outside Claude Code: `uv run .claude/panel.py [--overview]`. If they skip it, the defaults from the probe are used.
+Then tell the user (do not open the panel for them): in Claude Code, typing `/aio` lists three commands: `/aio-overview` prints the agents and tier lists, `/aio-panel` opens a local page to change which agent/model each tier prefers and to add an agent the probe did not find, `/aio-probe` rescans the CLIs (restart Claude Code once so it sees the new commands). Same in agy (`/aio overview`) and Codex (`$aio overview`). Outside Claude Code: `uv run .claude/panel.py [--overview]`. If they skip it, the defaults from the probe are used.
 
 ## Update later
 `git -C <kit> pull`, then run step 2 again.

@@ -103,7 +103,7 @@ def state() -> dict:
 
 
 def overview(st: dict) -> str:
-    """Plain-text summary of state() for the terminal (/aio overview)."""
+    """Plain-text summary of state() for the terminal (/aio-overview)."""
     out = [f"Config: {st['config_path']}", "Agents:"]
     for agent, e in st["detected"].items():
         out.append(f"  {agent:10} {len(e.get('models') or [])} models" + (f"  ERROR: {e['error']}" if e.get("error") else ""))
@@ -242,232 +242,238 @@ try { const t = localStorage.getItem("panel-theme"); if (t === "light" || t === 
 <style>
 :root {
   color-scheme: light;
-  --bg: #f5f6f8; --surface: #ffffff; --surface-2: #f0f2f5; --text: #151821; --muted: #5f6675; --faint: #8a91a0;
+  --bg: #f5f6f8; --surface: #ffffff; --surface-2: #f0f2f5; --text: #151821; --muted: #545b69; --faint: #6b7280;
   --line: #e3e6eb; --line-strong: #d2d6de;
   --accent: #4f46e5; --accent-hover: #4338ca; --accent-soft: #eef0ff; --accent-text: #ffffff;
   --ok: #15803d; --ok-soft: #e7f6ec; --bad: #c62828; --bad-soft: #fdecec; --warn: #a16207; --warn-soft: #fdf5e1;
   --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 1px 3px rgba(16, 24, 40, .06);
-  --shadow-lg: 0 8px 24px rgba(16, 24, 40, .12);
-  --radius: 12px; --radius-sm: 8px;
+  --shadow-lg: 0 8px 24px rgba(16, 24, 40, .14);
+  --radius: 10px; --radius-sm: 7px;
   --mono: ui-monospace, "Cascadia Code", Consolas, "SF Mono", monospace;
+  --z-sticky: 10; --z-toast: 20;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #0e1015; --surface: #161920; --surface-2: #1d2129; --text: #e7e9ee; --muted: #a0a7b5; --faint: #747c8b;
+    --bg: #0e1015; --surface: #161920; --surface-2: #1d2129; --text: #e7e9ee; --muted: #a7adba; --faint: #8b93a1;
     --line: #272c36; --line-strong: #343a46;
     --accent: #8b8df9; --accent-hover: #a3a5fb; --accent-soft: #24264a; --accent-text: #0e1015;
     --ok: #4ade80; --ok-soft: #12291b; --bad: #f87171; --bad-soft: #351718; --warn: #fbbf24; --warn-soft: #33270c;
-    --shadow: 0 0 0 1px rgba(255, 255, 255, .02); --shadow-lg: 0 8px 28px rgba(0, 0, 0, .5);
+    --shadow: 0 0 0 1px rgba(255, 255, 255, .02); --shadow-lg: 0 8px 28px rgba(0, 0, 0, .55);
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0e1015; --surface: #161920; --surface-2: #1d2129; --text: #e7e9ee; --muted: #a0a7b5; --faint: #747c8b;
+  --bg: #0e1015; --surface: #161920; --surface-2: #1d2129; --text: #e7e9ee; --muted: #a7adba; --faint: #8b93a1;
   --line: #272c36; --line-strong: #343a46;
   --accent: #8b8df9; --accent-hover: #a3a5fb; --accent-soft: #24264a; --accent-text: #0e1015;
   --ok: #4ade80; --ok-soft: #12291b; --bad: #f87171; --bad-soft: #351718; --warn: #fbbf24; --warn-soft: #33270c;
-  --shadow: 0 0 0 1px rgba(255, 255, 255, .02); --shadow-lg: 0 8px 28px rgba(0, 0, 0, .5);
+  --shadow: 0 0 0 1px rgba(255, 255, 255, .02); --shadow-lg: 0 8px 28px rgba(0, 0, 0, .55);
 }
 * { box-sizing: border-box; }
 html { background: var(--bg); }
-body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  -webkit-font-smoothing: antialiased; transition: background-color .2s, color .2s; }
-main { max-width: 1560px; margin: 0 auto; padding: 28px clamp(16px, 3vw, 40px) 96px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased; }
+main { max-width: 1120px; margin: 0 auto; padding: 20px clamp(14px, 3vw, 32px) 48px; }
 code, .mono { font-family: var(--mono); font-size: 12px; }
-h1 { font-size: 22px; letter-spacing: -.01em; margin: 0; display: flex; align-items: center; gap: 10px; }
-h2 { font-size: 15px; margin: 0; }
-h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+h1 { font-size: 17px; margin: 0; display: flex; align-items: center; gap: 9px; white-space: nowrap; }
+h2 { font-size: 14px; margin: 0; font-weight: 650; }
 p { margin: 0; }
-.sub { color: var(--muted); font-size: 12.5px; }
+.sub { color: var(--muted); font-size: 13px; }
 .faint { color: var(--faint); }
-.logo { width: 30px; height: 30px; border-radius: 9px; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; }
-.logo svg { width: 18px; height: 18px; }
+.logo { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; }
+.logo svg { width: 16px; height: 16px; }
+[hidden] { display: none !important; }
 
-/* header */
-.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
-.paths { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
-.paths span { word-break: break-all; }
+/* header: title, tabs, theme on one line */
+.top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.top .tabs { margin-right: auto; }
 .seg { display: inline-flex; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; }
 .seg button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px;
-  padding: 5px 12px; border-radius: 999px; cursor: pointer; transition: background-color .15s, color .15s; }
+  padding: 5px 13px; border-radius: 999px; cursor: pointer; transition: background-color .15s, color .15s; }
 .seg button:hover { color: var(--text); }
 .seg button[aria-checked="true"], .seg button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); font-weight: 600; }
 .seg svg { width: 15px; height: 15px; }
+.theme button { padding: 5px 8px; }
+.count { font-size: 11.5px; font-weight: 600; color: var(--faint); font-variant-numeric: tabular-nums; }
+.count.bad { color: var(--bad); }
 
-/* kpis */
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 24px 0 20px; }
-.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); }
-.kpi .label { color: var(--muted); font-size: 12.5px; }
-.kpi .value { font-size: 24px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; margin-top: 2px; }
-.kpi .hint { color: var(--faint); font-size: 12px; }
+.stack { display: flex; flex-direction: column; gap: 14px; }
+.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 34px; }
 
-.tabs { margin-bottom: 20px; }
-section[hidden] { display: none; }
-.stack { display: flex; flex-direction: column; gap: 16px; }
-.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-
-/* cards */
+/* surfaces */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
-.card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-.card-body { padding: 14px 16px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
-.agent { padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.agent.missing { background: var(--surface-2); box-shadow: none; }
-.agent .name { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 15px; }
-.agent .row { justify-content: space-between; }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); flex: none; }
+.card-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.card-head .grow { flex: 1; min-width: 0; }
+.list > .item { border-bottom: 1px solid var(--line); }
+.list > .item:last-child { border-bottom: 0; }
+
+/* agents */
+.agent-row { display: grid; grid-template-columns: 10px minmax(110px, 150px) minmax(0, 1fr) auto auto; gap: 14px; align-items: center; padding: 10px 14px; }
+.agent-row .name { font-weight: 650; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.agent-row.off .name { color: var(--muted); font-weight: 500; }
+.path { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.agent-extra { padding: 0 14px 12px calc(14px + 10px + 14px); display: flex; flex-direction: column; gap: 8px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 .dot.off { background: var(--faint); box-shadow: 0 0 0 3px var(--line); }
 .dot.err { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
-.path { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-details summary { cursor: pointer; color: var(--accent); font-size: 13px; list-style: none; user-select: none; }
-details summary::-webkit-details-marker { display: none; }
-details summary::before { content: "▸ "; }
-details[open] summary::before { content: "▾ "; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
-details .chips { margin-top: 8px; max-height: 160px; overflow-y: auto; }
 .chip { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-2); border: 1px solid var(--line); color: var(--text);
-  border-radius: 999px; padding: 1px 9px; font-size: 12px; white-space: nowrap; }
+  border-radius: 999px; padding: 0 8px; font-size: 12px; line-height: 20px; white-space: nowrap; }
 .chip.accent { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
+.chip.guess { color: var(--muted); border-style: dashed; background: none; }
 .chip.ok { background: var(--ok-soft); border-color: transparent; color: var(--ok); }
 .chip.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn); }
 .chip.bad { background: var(--bad-soft); border-color: transparent; color: var(--bad); }
-.note { border-radius: var(--radius-sm); padding: 8px 10px; font-size: 12.5px; }
+.models { max-height: 168px; overflow-y: auto; }
+.note { border-radius: var(--radius-sm); padding: 7px 10px; font-size: 12.5px; }
 .note.bad { background: var(--bad-soft); color: var(--bad); }
 .note.warn { background: var(--warn-soft); color: var(--warn); }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.empty { text-align: center; padding: 36px 16px; color: var(--muted); }
+.empty { text-align: center; padding: 28px 16px; color: var(--muted); }
+
+/* add-agent form, closed by default */
+.add > summary { list-style: none; width: fit-content; }
+.add > summary::-webkit-details-marker { display: none; }
+.add[open] > summary { margin-bottom: 10px; }
+.add-body { padding: 16px; display: grid; grid-template-columns: minmax(240px, 1fr) 2fr; gap: 20px; }
+.add-main, .add-opt { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.add-opt .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.add-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--text); font-weight: 600; }
+.req { color: var(--bad); font-weight: 600; }
+.group-label { font-size: 12.5px; color: var(--muted); font-weight: 600; }
 
 /* controls */
 button { font: inherit; }
 .btn { display: inline-flex; align-items: center; gap: 6px; background: var(--accent); color: var(--accent-text); border: 1px solid transparent;
-  border-radius: var(--radius-sm); padding: 7px 14px; font-weight: 600; cursor: pointer; transition: background-color .15s, transform .05s; }
-.btn { white-space: nowrap; }
-.btn svg { width: 16px; height: 16px; flex: none; }
+  border-radius: var(--radius-sm); padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  transition: background-color .15s, transform .05s; }
+.btn svg { width: 15px; height: 15px; flex: none; }
 .btn:hover { background: var(--accent-hover); }
 .btn:active { transform: translateY(1px); }
 .btn.ghost { background: var(--surface); color: var(--text); border-color: var(--line-strong); font-weight: 500; }
 .btn.ghost:hover { background: var(--surface-2); }
-.btn.danger { background: none; color: var(--bad); border-color: var(--line-strong); font-weight: 500; }
+.btn.quiet { background: none; color: var(--muted); border-color: transparent; font-weight: 500; padding: 4px 8px; }
+.btn.quiet:hover { background: var(--surface-2); color: var(--text); }
+.btn.danger { background: none; color: var(--bad); border-color: transparent; font-weight: 500; padding: 4px 8px; }
 .btn.danger:hover { background: var(--bad-soft); }
 .btn:disabled { opacity: .55; cursor: default; }
-.icon-btn { width: 30px; height: 30px; display: inline-grid; place-items: center; border: 1px solid var(--line); background: var(--surface);
+.btn[aria-expanded] svg { transition: transform .2s; }
+.btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+.btn[aria-busy="true"] svg { animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.icon-btn { width: 28px; height: 28px; display: inline-grid; place-items: center; border: 1px solid transparent; background: none;
   color: var(--muted); border-radius: var(--radius-sm); cursor: pointer; }
-.icon-btn:hover:not(:disabled) { color: var(--text); background: var(--surface-2); }
-.icon-btn:disabled { opacity: .35; cursor: default; }
+.icon-btn:hover:not(:disabled) { color: var(--text); background: var(--surface-2); border-color: var(--line); }
+.icon-btn:disabled { opacity: .3; cursor: default; }
 .icon-btn svg { width: 15px; height: 15px; }
+.icon-btn.x:hover:not(:disabled) { color: var(--bad); background: var(--bad-soft); border-color: transparent; }
 select, input, textarea { background: var(--surface); color: var(--text); border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
-  padding: 6px 9px; font: inherit; min-width: 0; transition: border-color .15s, box-shadow .15s; }
+  padding: 4px 8px; height: 30px; font: inherit; font-size: 13px; min-width: 0; transition: border-color .15s, box-shadow .15s; }
+textarea { height: auto; width: 100%; min-height: 56px; font-family: var(--mono); font-size: 12px; resize: vertical; padding: 6px 8px; }
+input { width: 100%; }
 select:hover, input:hover, textarea:hover { border-color: var(--faint); }
 select:focus, input:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-textarea { width: 100%; min-height: 64px; font-family: var(--mono); font-size: 12px; resize: vertical; }
-label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); font-weight: 500; }
-.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
-.field-label { display: flex; align-items: center; gap: 6px; color: var(--text); font-weight: 600; }
-.req { font-size: 11px; font-weight: 500; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 0 7px; }
-.hint { color: var(--faint); font-size: 12px; font-weight: 400; }
-.add-form { display: grid; grid-template-columns: minmax(260px, 1fr) 2fr; gap: 24px; }
-.add-main { display: flex; flex-direction: column; gap: 14px; }
-.add-opt { border-left: 1px solid var(--line); padding-left: 24px; min-width: 0; }
-.card-foot { display: flex; justify-content: flex-end; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--surface-2);
-  border-radius: 0 0 var(--radius) var(--radius); }
-.head-icon { width: 32px; height: 32px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
-.head-icon svg { width: 17px; height: 17px; }
+::placeholder { color: var(--faint); opacity: 1; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* tiers */
-.tier-rows { display: flex; flex-direction: column; }
-.tier-row { display: grid; grid-template-columns: 28px minmax(120px, 160px) minmax(160px, 1fr) minmax(120px, 150px) auto; gap: 10px; align-items: center;
-  padding: 10px 16px; border-bottom: 1px solid var(--line); }
-.tier-row:last-child { border-bottom: 0; }
+.tier-row { display: grid; grid-template-columns: 22px minmax(110px, 150px) minmax(150px, 1fr) minmax(110px, 140px) auto; gap: 8px; align-items: center; padding: 6px 10px 6px 14px; }
 .tier-row.missing { background: var(--bad-soft); }
-.rank { width: 24px; height: 24px; border-radius: 50%; background: var(--surface-2); color: var(--muted); display: grid; place-items: center;
-  font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.tier-row:first-child .rank { background: var(--accent-soft); color: var(--accent); }
-.tier-row select, .tier-row input { width: 100%; }
-.tier-row .warn-text { grid-column: 2 / -1; color: var(--bad); font-size: 12px; margin-top: -4px; }
-.savebar { position: sticky; bottom: 16px; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
-  background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 10px 14px; box-shadow: var(--shadow-lg); }
+.tier-row select { width: 100%; }
+.rank { color: var(--faint); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
+.tier-row:first-child .rank { color: var(--accent); }
+.tier-row .warn-text { grid-column: 2 / -1; color: var(--bad); font-size: 12px; margin-top: -2px; }
+.moves { display: flex; gap: 2px; }
+.roles { color: var(--faint); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.savebar { position: sticky; bottom: 14px; z-index: var(--z-sticky); display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 8px 10px 8px 14px; box-shadow: var(--shadow-lg);
+  animation: rise .2s cubic-bezier(.22, 1, .36, 1); }
+.savebar .sub { color: var(--warn); font-weight: 600; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 
 /* log */
-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.stats { display: flex; flex-wrap: wrap; gap: 6px 26px; padding: 2px 2px 0; }
+.stat { display: flex; align-items: baseline; gap: 6px; }
+.stat b { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.stat span { color: var(--muted); font-size: 13px; }
+.stat.bad b { color: var(--bad); }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 13px; }
+th, td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover td { background: var(--surface-2); }
-th { color: var(--muted); font-weight: 500; font-size: 12px; background: var(--surface-2); white-space: nowrap; }
-thead th:first-child { border-top-left-radius: var(--radius); }
-thead th:last-child { border-top-right-radius: var(--radius); }
-.table-wrap td:first-child { white-space: nowrap; }
-td.num, th.num { text-align: right; }
-tr.failed td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
+th { color: var(--muted); font-weight: 500; font-size: 12px; white-space: nowrap; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+td.when { white-space: nowrap; color: var(--muted); }
+tr.err-detail td { padding-top: 0; color: var(--bad); font-size: 12.5px; }
+tr.err-detail:hover td, tr.err-detail td { background: none; }
 .table-wrap { overflow-x: auto; }
-.bars { display: flex; flex-direction: column; gap: 10px; }
-.bar-row { display: grid; grid-template-columns: minmax(90px, 180px) 1fr minmax(90px, auto); gap: 12px; align-items: center; font-size: 13px; }
-.bar-track { height: 10px; background: var(--surface-2); border-radius: 999px; overflow: hidden; display: flex; }
-.bar-in { background: var(--accent); }
-.bar-out { background: var(--ok); }
-.legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
-.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
-.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+.tokbar { display: inline-flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.tokbar i { display: block; width: 64px; height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.tokbar i::before { content: ""; display: block; height: 100%; width: var(--w); background: var(--accent); border-radius: inherit; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px; }
+
+footer.foot { margin-top: 28px; display: flex; gap: 6px 18px; flex-wrap: wrap; color: var(--faint); font-size: 12px; }
+footer.foot code { color: var(--muted); }
 
 /* toast */
-#toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; z-index: 20;
-  background: var(--text); color: var(--bg); padding: 9px 16px; border-radius: 999px; font-size: 13px; font-weight: 500; box-shadow: var(--shadow-lg);
-  transition: opacity .2s, transform .2s; max-width: calc(100vw - 32px); }
+#toast { position: fixed; left: 50%; bottom: 20px; transform: translate(-50%, 16px); opacity: 0; pointer-events: none; z-index: var(--z-toast);
+  background: var(--text); color: var(--bg); padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 500; box-shadow: var(--shadow-lg);
+  transition: opacity .2s, transform .2s cubic-bezier(.22, 1, .36, 1); max-width: calc(100vw - 32px); }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 #toast.bad { background: var(--bad); color: #fff; }
 
-@media (max-width: 720px) {
-  /* row 1: rank, agent, effort; row 2: model; row 3: buttons; row 4: warning */
-  .tier-row { grid-template-columns: 28px 1fr 1fr; }
+@media (max-width: 760px) {
+  .top .tabs { order: 3; width: 100%; margin-right: 0; }
+  .top .tabs button { flex: 1; justify-content: center; }
+  .agent-row { grid-template-columns: 10px 1fr auto; }
+  .agent-row .path { grid-column: 2 / -1; grid-row: 2; }
+  .agent-row .efforts { display: none; }
+  .agent-extra { padding-left: 14px; }
+  .tier-row { grid-template-columns: 22px 1fr 1fr; }
   .tier-row > :nth-child(1) { grid-area: 1 / 1; }
   .tier-row > :nth-child(2) { grid-area: 1 / 2; }
   .tier-row > :nth-child(4) { grid-area: 1 / 3; }
-  .tier-row > :nth-child(3) { grid-area: 2 / 2 / 3 / 4; }
-  .tier-row > :nth-child(5) { grid-area: 3 / 2 / 4 / 4; }
-  .tier-row > :nth-child(6) { grid-area: 4 / 2 / 5 / 4; margin-top: 0; }
+  .tier-row > :nth-child(3) { grid-area: 2 / 2 / 3 / 3; }
+  .tier-row > :nth-child(5) { grid-area: 2 / 3; justify-self: end; }
+  .tier-row > :nth-child(6) { grid-area: 3 / 2 / 4 / 4; }
+  .add-body { grid-template-columns: 1fr; }
   .two { grid-template-columns: 1fr; }
-  .grid { grid-template-columns: 1fr; }
-  .add-form { grid-template-columns: 1fr; }
-  .add-opt { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 16px; }
-  [role=radiogroup] button span { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before { transition: none !important; animation: none !important; } }
 </style>
 </head>
 <body>
 <main>
   <header class="top">
-    <div>
-      <h1><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5v4M12 11.5l-5.5 5.5M12 11.5l5.5 5.5"/></svg></span>Agent Panel</h1>
-      <div class="paths sub" id="paths"></div>
-    </div>
-    <div class="seg" role="radiogroup" aria-label="Giao diện">
-      <button role="radio" data-theme-set="auto" aria-checked="true" title="Theo hệ thống"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>Tự động</span></button>
-      <button role="radio" data-theme-set="light" aria-checked="false" title="Sáng"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span>Sáng</span></button>
-      <button role="radio" data-theme-set="dark" aria-checked="false" title="Tối"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span>Tối</span></button>
+    <h1><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5v4M12 11.5l-5.5 5.5M12 11.5l5.5 5.5"/></svg></span>Agent Panel</h1>
+    <nav class="seg tabs" role="tablist" aria-label="Mục">
+      <button role="tab" data-tab="agents" aria-selected="true">Agents <span class="count" id="count-agents"></span></button>
+      <button role="tab" data-tab="tiers" aria-selected="false">Ưu tiên <span class="count" id="count-tiers"></span></button>
+      <button role="tab" data-tab="log" aria-selected="false">Log <span class="count" id="count-log"></span></button>
+    </nav>
+    <div class="seg theme" role="radiogroup" aria-label="Giao diện">
+      <button role="radio" data-theme-set="auto" aria-checked="true" title="Theo hệ thống" aria-label="Theo hệ thống"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>
+      <button role="radio" data-theme-set="light" aria-checked="false" title="Sáng" aria-label="Sáng"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+      <button role="radio" data-theme-set="dark" aria-checked="false" title="Tối" aria-label="Tối"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
     </div>
   </header>
-
-  <div class="kpis" id="kpis"></div>
-
-  <nav class="seg tabs" role="tablist" aria-label="Mục">
-    <button role="tab" data-tab="agents" aria-selected="true"><span>Agents</span></button>
-    <button role="tab" data-tab="tiers" aria-selected="false"><span>Ưu tiên</span></button>
-    <button role="tab" data-tab="log" aria-selected="false"><span>Log</span></button>
-  </nav>
 
   <section id="agents" class="stack" role="tabpanel"></section>
   <section id="tiers" class="stack" role="tabpanel" hidden></section>
   <section id="log" class="stack" role="tabpanel" hidden></section>
+  <footer class="foot" id="paths"></footer>
 </main>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
 let S = null, draft = null, dirty = false;
+const openModels = new Set();
 const $ = id => document.getElementById(id);
 const SVG = {
   up: '<path d="M12 19V5M5 12l7-7 7 7"/>', down: '<path d="M12 5v14M19 12l-7 7-7-7"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+  chev: '<path d="m6 9 6 6 6-6"/>', undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
 };
 function icon(name) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -488,7 +494,7 @@ function el(tag, attrs, ...kids) {
 let toastTimer;
 function say(text, bad) {
   const t = $("toast"); t.textContent = text; t.className = "show" + (bad ? " bad" : "");
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = bad ? "bad" : ""; }, bad ? 6000 : 2600);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = bad ? "bad" : ""; }, bad ? 6000 : 2400);
 }
 async function api(path, body) {
   const r = await fetch(path + location.search, body === undefined ? {} :
@@ -497,23 +503,24 @@ async function api(path, body) {
   if (!r.ok) throw new Error(j.error || r.status);
   return j;
 }
+async function busy(btn, fn) {
+  btn.disabled = true; btn.setAttribute("aria-busy", "true");
+  try { await fn(); } catch (x) { say(x.message, true); }
+  btn.disabled = false; btn.removeAttribute("aria-busy");
+}
 const fmt = n => Math.round(n).toLocaleString("vi-VN");
 const short = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(Math.round(n));
+const dur = s => s < 60 ? fmt(s) + " giây" : s < 3600 ? (s / 60).toFixed(1) + " phút" : (s / 3600).toFixed(1) + " giờ";
 function agentsKnown() { return [...S.builtin, ...Object.keys(S.custom)]; }
 function effortsFor(a) { return (S.detected[a] && S.detected[a].efforts) || S.efforts; }
+function saved() { return JSON.parse(JSON.stringify(S.tiers || S.defaults)); }
 function load(st, keepDraft) {
   S = st;
-  if (!keepDraft || !dirty) { draft = JSON.parse(JSON.stringify(S.tiers || S.defaults)); dirty = false; }
+  if (!keepDraft || !dirty) { draft = saved(); dirty = false; }
   render();
 }
 function markDirty() { dirty = true; renderTiers(); }
-// typing must not re-render (focus would be lost): only update the save bar
-function refreshSaveBar() { const b = $("savebtn"); if (b) b.disabled = !dirty; const s = $("savestatus"); if (s) s.replaceChildren(statusChip()); }
-function statusChip() {
-  return dirty ? el("span", { class: "chip warn" }, "Có thay đổi chưa lưu")
-    : S.tiers ? el("span", { class: "chip accent" }, "Đang dùng danh sách bạn đã sửa")
-    : el("span");
-}
+function showSaveBar() { const b = $("savebar"); if (b) b.hidden = !dirty; }
 
 /* theme */
 function setTheme(t) {
@@ -525,148 +532,150 @@ document.querySelectorAll("[data-theme-set]").forEach(b => b.addEventListener("c
 setTheme(document.documentElement.dataset.theme || "auto");
 
 function render() {
-  $("paths").replaceChildren(el("span", {}, "Cấu hình: ", el("code", {}, S.config_path)),
-    el("span", {}, "Log: ", el("code", {}, S.log_path)));
-  renderKpis(); renderAgents(); renderTiers(); renderLog();
+  $("paths").replaceChildren(
+    el("span", { title: S.config_path }, "Cấu hình ", el("code", {}, S.config_path)),
+    el("span", { title: S.log_path }, "Log ", el("code", {}, S.log_path)));
+  const found = Object.keys(S.detected).length, errs = S.log.filter(r => r.exit_code).length;
+  $("count-agents").textContent = found + "/" + agentsKnown().length;
+  $("count-log").textContent = S.log.length || "";
+  $("count-log").className = "count" + (errs ? " bad" : "");
+  renderAgents(); renderTiers(); renderLog();
 }
 
-function renderKpis() {
-  const found = Object.keys(S.detected).length, total = agentsKnown().length;
-  const L = S.log, errs = L.filter(r => r.exit_code).length;
-  let tin = 0, tout = 0, secs = 0;
-  for (const r of L) { const t = r.tokens || {}; tin += t.input || 0; tout += t.output || 0; secs += r.seconds || 0; }
-  const kpi = (label, value, hint) => el("div", { class: "kpi" }, el("div", { class: "label" }, label),
-    el("div", { class: "value" }, value), el("div", { class: "hint" }, hint));
-  $("kpis").replaceChildren(
-    kpi("Agent trên máy", found + " / " + total, Object.keys(S.detected).join(", ") || "chưa rà"),
-    kpi("Lần gọi", fmt(L.length), errs ? errs + " lỗi" : "không có lỗi"),
-    kpi("Tokens", short(tin + tout), short(tin) + " vào · " + short(tout) + " ra"),
-    kpi("Thời gian chạy", secs < 60 ? fmt(secs) + " giây" : secs < 3600 ? (secs / 60).toFixed(1) + " phút" : (secs / 3600).toFixed(1) + " giờ", L.length ? "trung bình " + (secs / L.length).toFixed(1) + " giây/lần" : "chưa có lần gọi"));
+/* agents */
+function agentRow(a) {
+  const d = S.detected[a], custom = !!S.custom[a];
+  const tag = custom ? el("span", { class: "chip accent" }, "tự thêm") : null;
+  const del = custom ? el("button", { class: "btn danger", title: "Xoá agent " + a, onclick: async e => {
+    if (!confirm("Xoá agent " + a + "?")) return;
+    await busy(e.currentTarget, async () => { openModels.delete(a); load(await api("/api/custom", { name: a, delete: true }), true); say("Đã xoá " + a + "."); });
+  } }, "Xoá") : null;
+  if (!d) return el("div", { class: "item" }, el("div", { class: "agent-row off" },
+    el("span", { class: "dot off" }), el("span", { class: "name" }, a, tag), el("span", { class: "path" }, "không có trên máy"),
+    el("span", { class: "efforts" }), el("span", { class: "row" }, del)));
+  const n = d.models.length, open = openModels.has(a);
+  const toggle = n ? el("button", { class: "btn quiet", "aria-expanded": String(open), onclick: () => {
+    open ? openModels.delete(a) : openModels.add(a); renderAgents();
+  } }, n + " model", icon("chev")) : el("span", { class: "chip warn" }, "0 model");
+  return el("div", { class: "item" },
+    el("div", { class: "agent-row" },
+      el("span", { class: "dot" + (d.error ? " err" : "") }),
+      el("span", { class: "name" }, a, tag),
+      el("span", { class: "path mono", title: d.bin }, d.bin),
+      el("span", { class: "chips efforts", title: d.efforts ? "Effort" : "Không rà được effort, dùng mặc định" },
+        effortsFor(a).map(x => el("span", { class: "chip" + (d.efforts ? "" : " guess") }, x))),
+      el("span", { class: "row", style: "flex-wrap:nowrap; gap:2px" }, toggle, del)),
+    open || d.error || (d.ping && d.ping !== "ok") ? el("div", { class: "agent-extra" },
+      d.error ? el("div", { class: "note bad" }, d.error) : null,
+      d.ping && d.ping !== "ok" ? el("div", { class: "note bad" }, "ping: " + d.ping) : null,
+      open ? el("div", { class: "chips models" }, d.models.map(m => el("span", { class: "chip mono" }, m))) : null) : null);
+}
+
+function addForm() {
+  const f = {};
+  const area = (k, label, ph) => el("label", { class: "field" }, label,
+    f[k] = el("textarea", { spellcheck: "false", rows: 2, placeholder: ph }));
+  const submit = el("button", { class: "btn", type: "submit" }, icon("plus"), "Thêm agent");
+  const form = el("form", { class: "card", onsubmit: async ev => {
+    ev.preventDefault();
+    const lines = k => f[k].value.split("\n").map(s => s.trim()).filter(Boolean);
+    const spec = {}; for (const k of ["run", "read_only_args", "write_args", "model_args", "effort_args", "models_cmd"]) spec[k] = lines(k);
+    const name = f.name.value.trim();
+    await busy(submit, async () => {
+      await api("/api/custom", { name, spec }); $("add").remove();  // next render starts a fresh, closed form
+    });
+  } },
+    el("div", { class: "add-body" },
+      el("div", { class: "add-main" },
+        el("label", { class: "field" }, el("span", {}, "Tên ", el("span", { class: "req", "aria-hidden": "true" }, "*")),
+          f.name = el("input", { maxlength: 30, spellcheck: "false", autocomplete: "off", required: true, pattern: "[a-z0-9][a-z0-9_\\-]*", placeholder: "mycli",
+            title: "Chữ thường, số, - hoặc _" })),
+        el("label", { class: "field" }, el("span", {}, "Lệnh chạy ", el("span", { class: "req", "aria-hidden": "true" }, "*")),
+          f.run = el("textarea", { spellcheck: "false", rows: 3, required: true, placeholder: "mycli\n-p\n{brief}" }))),
+      el("div", { class: "add-opt" },
+        el("span", { class: "group-label" }, "Tuỳ chọn"),
+        el("div", { class: "form-grid" },
+          area("read_only_args", "Chỉ đọc", "--read-only"),
+          area("write_args", "Cho phép ghi", "--allow-write"),
+          area("model_args", "Model", "--model\n{model}"),
+          area("effort_args", "Effort", "--effort\n{effort}"),
+          area("models_cmd", "Lệnh liệt kê model", "mycli\nmodels")))),
+    el("div", { class: "add-foot" },
+      el("span", { class: "sub" }, "Mỗi dòng một tham số. Kit không kiểm chứng được chế độ chỉ đọc của agent tự thêm."),
+      submit));
+  return el("details", { class: "add", id: "add" },
+    el("summary", { class: "btn ghost" }, icon("plus"), "Thêm agent khác"), form);
 }
 
 function renderAgents() {
-  const cards = agentsKnown().map(a => {
-    const d = S.detected[a], custom = !!S.custom[a];
-    const tag = custom ? el("span", { class: "chip accent" }, "tự thêm") : null;
-    if (!d) return el("div", { class: "card agent missing" },
-      el("div", { class: "row" }, el("span", { class: "name" }, el("span", { class: "dot off" }), a, tag), el("span", { class: "chip" }, "không có")),
-      el("p", { class: "sub" }, custom ? "Chưa thấy trên PATH. Bấm Rà lại sau khi cài." : "Không tìm thấy trên máy này."));
-    const status = d.error ? "err" : "";
-    return el("div", { class: "card agent" },
-      el("div", { class: "row" }, el("span", { class: "name" }, el("span", { class: "dot " + status }), a, tag),
-        el("span", { class: "chip " + (d.models.length ? "ok" : "warn") }, d.models.length + " model")),
-      el("div", { class: "path mono", title: d.bin }, d.bin),
-      el("div", {}, el("h3", {}, "Effort"), el("div", { class: "chips" },
-        d.efforts ? d.efforts.map(x => el("span", { class: "chip" }, x))
-          : [el("span", { class: "sub" }, "Không rà được, dùng " + S.efforts.join(", "))])),
-      d.models.length ? el("details", {}, el("summary", {}, "Xem " + d.models.length + " model"),
-        el("div", { class: "chips" }, d.models.map(m => el("span", { class: "chip mono" }, m)))) : null,
-      d.error ? el("div", { class: "note bad" }, d.error) : null,
-      d.ping ? el("div", { class: "note " + (d.ping === "ok" ? "" : "bad") }, el("span", { class: "chip " + (d.ping === "ok" ? "ok" : "bad") }, "ping: " + d.ping)) : null);
-  });
-
-  const rescan = el("button", { class: "btn", onclick: async e => {
-    const b = e.currentTarget; b.disabled = true; b.lastChild.textContent = "Đang rà...";
-    try { load(await api("/api/probe", {}), true); say("Đã rà lại máy."); } catch (x) { say(x.message, true); }
-    b.disabled = false; b.lastChild.textContent = "Rà lại";
-  } }, icon("refresh"), el("span", {}, "Rà lại"));
-
-  const f = {};
-  const field = (k, label, hint, tag) => el("label", { class: "field" },
-    el("span", { class: "field-label" }, label, tag ? el("span", { class: "req" }, tag) : null),
-    f[k] = el("textarea", { spellcheck: "false", rows: 3 }), el("span", { class: "hint" }, hint));
-  const form = el("div", { class: "card" },
-    el("div", { class: "card-head" }, el("div", { class: "row", style: "flex-wrap:nowrap; gap:12px" },
-      el("span", { class: "head-icon" }, icon("plus")),
-      el("div", {}, el("h2", {}, "Thêm agent mà máy không tự rà ra"),
-        el("p", { class: "sub" }, "Mỗi dòng là một tham số. {brief}, {model}, {effort} được thay khi chạy.")))),
-    el("div", { class: "card-body add-form" },
-      el("div", { class: "add-main" },
-        el("label", { class: "field" }, el("span", { class: "field-label" }, "Tên agent", el("span", { class: "req" }, "bắt buộc")),
-          f.name = el("input", { maxlength: 30, spellcheck: "false", autocomplete: "off" }),
-          el("span", { class: "hint" }, "Chữ thường, số, - hoặc _.")),
-        field("run", "Lệnh chạy", "Dòng đầu là tên chương trình; phải có {brief}.", "bắt buộc"),
-        el("div", { class: "note warn" }, "Kit không kiểm chứng được chế độ chỉ đọc của agent tự thêm. Hãy chắc rằng tham số chỉ đọc là đúng.")),
-      el("div", { class: "add-opt" },
-        el("h3", {}, "Tham số tuỳ chọn"),
-        el("div", { class: "form-grid" },
-          field("read_only_args", "Chỉ đọc", "Thêm khi chạy không có --write."),
-          field("write_args", "Cho phép ghi", "Để trống: agent không nhận --write."),
-          field("model_args", "Model", "Dùng {model}."),
-          field("effort_args", "Effort", "Dùng {effort}."),
-          field("models_cmd", "Lệnh liệt kê model", "Probe lấy từ đầu mỗi dòng output.")))),
-    el("div", { class: "card-foot" }, el("button", { class: "btn", onclick: async () => {
-      const lines = k => f[k].value.split("\n").map(s => s.trim()).filter(Boolean);
-      const spec = {}; for (const k of ["run", "read_only_args", "write_args", "model_args", "effort_args", "models_cmd"]) spec[k] = lines(k);
-      const name = f.name.value.trim();
-      try { await api("/api/custom", { name, spec }); load(await api("/api/probe", {}), true); say("Đã thêm " + name + "."); }
-      catch (x) { say(x.message, true); }
-    } }, icon("plus"), el("span", {}, "Thêm agent"))));
-
-  const customs = Object.keys(S.custom);
-  const customList = el("div", { class: "card" },
-    el("div", { class: "card-head" }, el("h2", {}, "Agent tự thêm"), el("span", { class: "chip" }, customs.length)),
-    customs.length ? el("div", {}, customs.map(n => el("div", { class: "tier-row", style: "grid-template-columns: 1fr auto" },
-      el("div", {}, el("strong", {}, n), el("div", { class: "mono faint" }, S.custom[n].run.join(" "))),
-      el("button", { class: "btn danger", onclick: async () => {
-        if (!confirm("Xoá agent " + n + "?")) return;
-        try { load(await api("/api/custom", { name: n, delete: true }), true); say("Đã xoá " + n + "."); } catch (x) { say(x.message, true); }
-      } }, "Xoá"))))
-      : el("p", { class: "empty" }, "Chưa có agent tự thêm."));
-
+  const rescan = el("button", { class: "btn ghost", title: "Rà PATH và danh sách model. Không gọi AI.", onclick: e =>
+    busy(e.currentTarget, async () => { load(await api("/api/probe", {}), true); say("Đã rà lại."); }) }, icon("refresh"), "Rà lại");
+  const form = $("add") || addForm();  // keep a half-filled form across re-renders
   $("agents").replaceChildren(
-    el("div", { class: "toolbar" }, el("p", { class: "sub" }, "Rà PATH và hỏi từng CLI danh sách model. Không gọi AI, không tốn token."), rescan),
-    el("div", { class: "grid" }, cards), customList, form);
+    el("div", { class: "toolbar" }, el("h2", {}, Object.keys(S.detected).length + " / " + agentsKnown().length + " agent trên máy"), rescan),
+    el("div", { class: "card list" }, agentsKnown().map(agentRow)),
+    form);
 }
 
+/* tiers */
+function modelControl(r, d) {
+  const models = (d && d.models) || [];
+  if (!models.length) return el("input", { value: r[1] || "", placeholder: "model mặc định", "aria-label": "Model", spellcheck: "false",
+    oninput: ev => { r[1] = ev.target.value.trim() || null; dirty = true; showSaveBar(); } });
+  const opts = r[1] && !models.includes(r[1]) ? [r[1], ...models] : models;
+  return el("select", { "aria-label": "Model", onchange: ev => { r[1] = ev.target.value || null; markDirty(); } },
+    el("option", { value: "" }, "model mặc định"), opts.map(x => el("option", { value: x, selected: x === r[1] }, x)));
+}
 function renderTiers() {
   const known = agentsKnown();
   const rolesOf = t => Object.entries(S.role_tiers || {}).filter(([, v]) => v === t).map(([k]) => k);
+  $("count-tiers").textContent = dirty ? "•" : "";
   const blocks = S.tier_names.map(t => {
     const rows = (draft[t] = draft[t] || []);
     const move = (i, d) => { const j = i + d; [rows[i], rows[j]] = [rows[j], rows[i]]; markDirty(); };
     const roles = rolesOf(t);
     const body = rows.map((r, i) => {
-      const [a, m, e] = r, d = S.detected[a];
-      const listId = "models-" + t + "-" + i;
-      return el("div", { class: "tier-row" + (d ? "" : " missing") },
+      const [a, , e] = r, d = S.detected[a];
+      return el("div", { class: "item tier-row" + (d ? "" : " missing") },
         el("span", { class: "rank" }, i + 1),
         el("select", { "aria-label": "Agent", onchange: ev => { r[0] = ev.target.value; r[1] = null; r[2] = null; markDirty(); } },
           known.map(k => el("option", { value: k, selected: k === a }, k + (S.detected[k] ? "" : " (không có)")))),
-        el("div", {}, el("input", { list: listId, value: m || "", placeholder: "Model mặc định của CLI", "aria-label": "Model", spellcheck: "false",
-          oninput: ev => { r[1] = ev.target.value.trim() || null; dirty = true; refreshSaveBar(); } }),
-          el("datalist", { id: listId }, ((d && d.models) || []).map(x => el("option", { value: x })))),
+        modelControl(r, d),
         el("select", { "aria-label": "Effort", onchange: ev => { r[2] = ev.target.value || null; markDirty(); } },
-          el("option", { value: "" }, "Effort mặc định"), effortsFor(a).map(x => el("option", { value: x, selected: x === e }, x))),
-        el("div", { class: "row", style: "flex-wrap:nowrap" },
+          el("option", { value: "" }, "effort mặc định"), effortsFor(a).map(x => el("option", { value: x, selected: x === e }, x))),
+        el("div", { class: "moves" },
           el("button", { class: "icon-btn", "aria-label": "Lên", title: "Lên", disabled: i === 0, onclick: () => move(i, -1) }, icon("up")),
           el("button", { class: "icon-btn", "aria-label": "Xuống", title: "Xuống", disabled: i === rows.length - 1, onclick: () => move(i, 1) }, icon("down")),
-          el("button", { class: "icon-btn", "aria-label": "Xoá", title: "Xoá", onclick: () => { rows.splice(i, 1); markDirty(); } }, icon("x"))),
-        d ? null : el("div", { class: "warn-text" }, "Agent này không có trên máy, auto sẽ bỏ qua."));
+          el("button", { class: "icon-btn x", "aria-label": "Bỏ dòng", title: "Bỏ dòng", onclick: () => { rows.splice(i, 1); markDirty(); } }, icon("x"))),
+        d ? null : el("div", { class: "warn-text" }, "Không có trên máy, auto sẽ bỏ qua."));
     });
     return el("div", { class: "card" },
       el("div", { class: "card-head" },
-        el("div", {}, el("h2", {}, t), el("p", { class: "sub" },
-          roles.length ? "Role dùng tier này: " : "Chưa role nào dùng tier này (đặt tier: " + t + " trong frontmatter của role).")),
-        el("div", { class: "chips" }, roles.map(x => el("span", { class: "chip" }, x)))),
-      body.length ? el("div", { class: "tier-rows" }, body) : el("p", { class: "empty" }, "Danh sách trống: auto sẽ báo lỗi với tier này."),
-      el("div", { class: "card-body", style: "border-top:1px solid var(--line)" },
-        el("button", { class: "btn ghost", onclick: () => { rows.push([known[0], null, null]); markDirty(); } }, icon("plus"), el("span", {}, "Thêm dòng"))));
+        el("h2", {}, t),
+        el("span", { class: "roles grow", title: roles.join(", ") }, roles.length ? roles.join(", ") : "chưa role nào dùng"),
+        el("button", { class: "btn quiet", onclick: () => { rows.push([known.find(k => S.detected[k]) || known[0], null, null]); markDirty(); } }, icon("plus"), "Thêm")),
+      body.length ? el("div", { class: "list" }, body) : el("p", { class: "empty" }, "Trống: auto sẽ báo lỗi với tier này."));
   });
   $("tiers").replaceChildren(
-    el("p", { class: "sub" }, "delegate.py auto --role X thử từ trên xuống. Gặp lỗi quota hoặc login thì chuyển sang dòng kế tiếp; lỗi khác thì dừng và báo."),
+    el("div", { class: "toolbar" },
+      el("p", { class: "sub" }, "auto thử từ trên xuống, gặp lỗi quota hoặc login thì sang dòng kế."),
+      S.tiers ? el("button", { class: "btn quiet", title: "Bỏ danh sách đã sửa, dùng thứ tự rà được", onclick: async e => {
+        if (!confirm("Bỏ danh sách đã sửa và về mặc định?")) return;
+        await busy(e.currentTarget, async () => { dirty = false; load(await api("/api/tiers", { tiers: null })); say("Đã về mặc định."); });
+      } }, icon("undo"), "Về mặc định") : null),
     ...blocks,
-    el("div", { class: "savebar" }, el("span", { id: "savestatus" }, statusChip()), el("div", { class: "row" },
-      el("button", { class: "btn ghost", onclick: async () => {
-        try { load(await api("/api/tiers", { tiers: null })); say("Đã về mặc định."); } catch (x) { say(x.message, true); }
-      } }, "Về mặc định"),
-      el("button", { class: "btn", id: "savebtn", disabled: !dirty, onclick: async () => {
-        try { dirty = false; load(await api("/api/tiers", { tiers: draft })); say("Đã lưu thứ tự ưu tiên."); } catch (x) { dirty = true; renderTiers(); say(x.message, true); }
-      } }, "Lưu"))));
+    el("div", { class: "savebar", id: "savebar", hidden: !dirty },
+      el("span", { class: "sub" }, "Chưa lưu"),
+      el("div", { class: "row" },
+        el("button", { class: "btn quiet", onclick: () => { draft = saved(); dirty = false; renderTiers(); } }, "Huỷ"),
+        el("button", { class: "btn", onclick: e => busy(e.currentTarget, async () => {
+          const st = await api("/api/tiers", { tiers: draft }); dirty = false; load(st); say("Đã lưu.");
+        }) }, "Lưu"))));
 }
 
+/* log */
 function tok(t) {
-  if (!t) return "";
+  if (!t) return el("span", { class: "faint" }, "–");
   if (t.credits !== undefined) return t.credits + " credits";
   return short(t.input || 0) + " / " + short(t.output || 0);
 }
@@ -674,64 +683,74 @@ function renderLog() {
   const L = S.log;
   if (!L.length) {
     $("log").replaceChildren(el("div", { class: "card empty" }, el("h2", {}, "Chưa có lần gọi nào"),
-      el("p", { class: "sub", style: "margin-top:6px" }, "Mỗi lần delegate.py chạy trong dự án này sẽ ghi một dòng vào .handoff/log.jsonl.")));
+      el("p", { class: "sub", style: "margin-top:4px" }, "delegate.py ghi mỗi lần gọi vào ", el("code", {}, ".handoff/log.jsonl"), ".")));
     return;
   }
+  let tin = 0, tout = 0, secs = 0, credits = 0;
+  for (const r of L) { const t = r.tokens || {}; tin += t.input || 0; tout += t.output || 0; credits += t.credits || 0; secs += r.seconds || 0; }
+  const errs = L.filter(r => r.exit_code).length;
+  const stat = (v, label, cls) => el("div", { class: "stat" + (cls ? " " + cls : "") }, el("b", {}, v), el("span", {}, label));
+  const stats = el("div", { class: "stats" },
+    stat(fmt(L.length), "lần gọi"),
+    errs ? stat(fmt(errs), "lỗi", "bad") : null,
+    el("div", { class: "stat", title: fmt(tin) + " input, " + fmt(tout) + " output" }, el("b", {}, short(tin + tout)),
+      el("span", {}, "tokens (" + short(tin) + " input / " + short(tout) + " output)")),
+    credits ? stat(credits.toFixed(2), "credits") : null,
+    stat(dur(secs), "tổng, " + (secs / L.length).toFixed(1) + " giây/lần"));
+
   const groupBy = key => {
     const g = {};
     for (const r of L) {
-      const k = key(r), x = (g[k] = g[k] || { n: 0, err: 0, s: 0, inp: 0, out: 0, cr: 0 });
+      const k = key(r), x = (g[k] = g[k] || { n: 0, err: 0, s: 0, t: 0, cr: 0 });
       x.n++; if (r.exit_code) x.err++; x.s += r.seconds || 0;
-      const t = r.tokens || {}; x.inp += t.input || 0; x.out += t.output || 0; x.cr += t.credits || 0;
+      const t = r.tokens || {}; x.t += (t.input || 0) + (t.output || 0); x.cr += t.credits || 0;
     }
     return Object.entries(g).sort((a, b) => b[1].n - a[1].n);
   };
-  const table = (title, rows) => el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", {}, title)),
-    el("div", { class: "table-wrap" }, el("table", {},
-      el("thead", {}, el("tr", {}, ["", "Lần gọi", "Lỗi", "Giây", "Tokens vào", "Tokens ra", "Credits"].map((h, i) => el("th", { class: i ? "num" : null }, h)))),
-      el("tbody", {}, rows.map(([k, x]) => el("tr", {},
-        el("td", {}, k), el("td", { class: "num" }, x.n),
-        el("td", { class: "num" }, x.err ? el("span", { class: "chip bad" }, x.err) : "0"),
-        el("td", { class: "num" }, fmt(x.s)), el("td", { class: "num" }, fmt(x.inp)),
-        el("td", { class: "num" }, fmt(x.out)), el("td", { class: "num" }, x.cr ? x.cr.toFixed(2) : "–")))))));
+  const table = (title, rows) => {
+    const max = Math.max(1, ...rows.map(([, x]) => x.t));
+    return el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", {}, title)),
+      el("div", { class: "table-wrap" }, el("table", {},
+        el("thead", {}, el("tr", {}, el("th", {}, ""), el("th", { class: "num" }, "Lần"), el("th", { class: "num" }, "Giây TB"), el("th", { class: "num" }, "Tokens"))),
+        el("tbody", {}, rows.map(([k, x]) => el("tr", {},
+          el("td", {}, k, x.err ? el("span", { class: "chip bad", style: "margin-left:6px" }, x.err + " lỗi") : null),
+          el("td", { class: "num" }, x.n),
+          el("td", { class: "num" }, (x.s / x.n).toFixed(1)),
+          el("td", { class: "num" }, x.cr ? x.cr.toFixed(2) + " credits" :
+            el("span", { class: "tokbar", title: fmt(x.t) }, short(x.t), el("i", { style: "--w:" + (x.t / max * 100) + "%" })))))))));
+  };
 
-  const byAgent = groupBy(r => r.agent);
-  const max = Math.max(1, ...byAgent.map(([, x]) => x.inp + x.out));
-  const bars = el("div", { class: "card" },
-    el("div", { class: "card-head" }, el("h2", {}, "Tokens theo agent"),
-      el("div", { class: "legend" }, el("span", {}, el("i", { style: "background:var(--accent)" }), "vào"),
-        el("span", {}, el("i", { style: "background:var(--ok)" }), "ra"))),
-    el("div", { class: "card-body bars" }, byAgent.map(([k, x]) => el("div", { class: "bar-row" },
-      el("strong", {}, k),
-      el("div", { class: "bar-track", title: fmt(x.inp) + " vào, " + fmt(x.out) + " ra" },
-        el("div", { class: "bar-in", style: "width:" + (x.inp / max * 100) + "%" }),
-        el("div", { class: "bar-out", style: "width:" + (x.out / max * 100) + "%" })),
-      el("span", { class: "sub", style: "text-align:right" }, x.cr ? x.cr.toFixed(2) + " credits" : short(x.inp + x.out) + " · " + x.n + " lần")))));
-
-  const recent = L.slice(-50).reverse().map(r => el("tr", { class: r.exit_code ? "failed" : "" },
-    el("td", { class: "faint", style: "white-space:nowrap" }, (r.ts || "").replace("T", " ")),
-    el("td", {}, el("strong", {}, r.agent), r.tries > 1 ? el("span", { class: "chip warn", style: "margin-left:6px" }, "lần " + r.tries) : null),
-    el("td", { class: "mono" }, r.model || el("span", { class: "faint" }, "mặc định")),
-    el("td", {}, r.effort || el("span", { class: "faint" }, "–")),
-    el("td", {}, r.role ? el("span", { class: "chip" }, r.role) : el("span", { class: "faint" }, "–")),
-    el("td", { class: "num" }, r.seconds),
-    el("td", {}, r.exit_code ? el("span", { class: "chip bad" }, "exit " + r.exit_code) : el("span", { class: "chip ok" }, "ok")),
-    el("td", { class: "num" }, tok(r.tokens)),
-    el("td", { class: "sub", style: "max-width:280px" }, r.error || "")));
-  $("log").replaceChildren(bars,
+  const recent = L.slice(-50).reverse().flatMap(r => {
+    const row = el("tr", {},
+      el("td", { class: "when", title: r.ts || "" }, (r.ts || "").replace("T", " ").slice(0, 16)),
+      el("td", {}, el("strong", {}, r.agent), r.tries > 1 ? el("span", { class: "chip warn", style: "margin-left:6px" }, "lần " + r.tries) : null),
+      el("td", { class: r.model ? "mono" : "faint" }, r.model || "mặc định"),
+      el("td", { class: r.effort ? "" : "faint" }, r.effort || "–"),
+      el("td", { class: r.role ? "" : "faint" }, r.role || "–"),
+      el("td", { class: "num" }, r.seconds),
+      el("td", { class: "num" }, tok(r.tokens)),
+      el("td", {}, r.exit_code ? el("span", { class: "chip bad" }, "exit " + r.exit_code) : el("span", { class: "chip ok" }, "ok")));
+    return r.error ? [row, el("tr", { class: "err-detail" }, el("td", { colspan: 8 }, r.error))] : [row];
+  });
+  $("log").replaceChildren(stats,
     el("div", { class: "two" }, table("Theo agent / model", groupBy(r => r.agent + " · " + (r.model || "mặc định"))),
       table("Theo role", groupBy(r => r.role || "(không role)"))),
-    el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", {}, "50 lần gọi gần nhất")),
+    el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", {}, "Gần nhất"), el("span", { class: "faint" }, Math.min(50, L.length) + " lần")),
       el("div", { class: "table-wrap" }, el("table", {},
-        el("thead", {}, el("tr", {}, ["Thời điểm", "Agent", "Model", "Effort", "Role", "Giây", "Kết quả", "Tokens vào/ra", "Lỗi"]
-          .map((h, i) => el("th", { class: i === 5 || i === 7 ? "num" : null }, h)))),
+        el("thead", {}, el("tr", {}, ["Lúc", "Agent", "Model", "Effort", "Role", "Giây", "Input / output", ""]
+          .map((h, i) => el("th", { class: i === 5 || i === 6 ? "num" : null }, h)))),
         el("tbody", {}, recent)))));
 }
 
-document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click", () => {
-  document.querySelectorAll("[data-tab]").forEach(x => x.setAttribute("aria-selected", String(x === b)));
-  for (const id of ["agents", "tiers", "log"]) $(id).hidden = id !== b.dataset.tab;
-}));
+/* tabs: remembered in the URL hash (the token stays in the query string) */
+function showTab(id) {
+  if (!["agents", "tiers", "log"].includes(id)) id = "agents";
+  document.querySelectorAll("[data-tab]").forEach(x => x.setAttribute("aria-selected", String(x.dataset.tab === id)));
+  for (const s of ["agents", "tiers", "log"]) $(s).hidden = s !== id;
+  history.replaceState(null, "", location.search + "#" + id);
+}
+document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+showTab(location.hash.slice(1));
 window.addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
 api("/api/state").then(s => load(s)).catch(x => say(x.message, true));
 </script>
