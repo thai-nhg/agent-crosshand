@@ -1,0 +1,18 @@
+---
+name: aio
+description: AI Orchestration kit commands - "aio overview" (text summary of agents, tier lists, recent calls), "aio panel" (open the local panel page), "aio probe" (rescan agent CLIs). Use only when the user asks for aio overview, panel or probe.
+---
+
+# aio
+
+The user typed `aio` followed by a subcommand (`overview`, `panel` or `probe`; none means `overview`).
+
+The kit scripts are in `.claude/` (a project the kit was installed into) or in `scripts/` (the kit repo itself). Use whichever folder has `panel.py`; below it is `<dir>`. Run from the project root. None of these call an AI model.
+
+- `overview`: run `uv run <dir>/panel.py --overview` and show its output as-is in a code block. Add nothing else.
+- `panel`: the panel is a local web server that runs until stopped, so do not run it in the foreground (it would block this turn). Start it in its own window, where it opens the browser itself and prints its URL:
+  - Windows: `Start-Process uv -ArgumentList 'run','<dir>/panel.py'` (closing that window stops it)
+  - macOS/Linux: `mkdir -p .handoff && nohup uv run <dir>/panel.py > .handoff/panel.out 2>&1 &`, then read the `Panel: <url>` line from `.handoff/panel.out` (stop it with `pkill -f <dir>/panel.py`)
+  If your sandbox does not allow starting it, tell the user to run `uv run <dir>/panel.py` in a terminal.
+- `probe`: run `uv run <dir>/probe.py` and report its summary: agents found, model counts, errors, not found.
+- anything else: reply with the usage: `aio overview` (text summary), `aio panel` (open the local page), `aio probe` (rescan agent CLIs).

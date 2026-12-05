@@ -1,8 +1,8 @@
 """Install the delegation kit into a project.
 
 Usage: uv run scripts/install.py <project-dir>
-Copies delegate.py, probe.py, panel.py and AI_ORCHESTRATION/ (role docs) into <project>/.claude/ (overwritten on
-re-run), probes this machine's agent CLIs into ~/.ai-orchestration/agents.json, and creates AGENTS.md, CLAUDE.md and
+Copies delegate.py, probe.py, panel.py, AI_ORCHESTRATION/ (role docs) and the /aio command (commands/aio.md) into
+<project>/.claude/, and the aio skill for Codex/agy into <project>/.agents/skills/aio/ (all overwritten on re-run), probes this machine's agent CLIs into ~/.ai-orchestration/agents.json, and creates AGENTS.md, CLAUDE.md and
 .handoff/STATE.md only if missing (an existing AGENTS.md just gets the Dispatch section appended),
 and adds `.handoff/` to the project's .gitignore.
 Never touches settings.json: it prints the permission rule for you to add.
@@ -30,6 +30,13 @@ def main() -> int:
         print(f"updated  .claude/{script}")
     shutil.copytree(KIT / "AI_ORCHESTRATION", target / ".claude" / "AI_ORCHESTRATION", dirs_exist_ok=True)
     print("updated  .claude/AI_ORCHESTRATION/ (roles for --role)")
+    (target / ".claude" / "commands").mkdir(exist_ok=True)
+    shutil.copy2(KIT / "templates" / "commands" / "aio.md", target / ".claude" / "commands" / "aio.md")
+    print("updated  .claude/commands/aio.md (/aio overview|panel|probe)")
+    # Codex ($aio) and agy (/aio) both load repo skills from .agents/skills/<name>/SKILL.md
+    (target / ".agents" / "skills" / "aio").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(KIT / ".agents" / "skills" / "aio" / "SKILL.md", target / ".agents" / "skills" / "aio" / "SKILL.md")
+    print("updated  .agents/skills/aio/SKILL.md (Codex: $aio overview, agy: /aio overview)")
 
     template = (KIT / "templates" / "AGENTS.md").read_text(encoding="utf-8")
     agents = target / "AGENTS.md"
@@ -66,7 +73,8 @@ def main() -> int:
 
     print("\nProbing agent CLIs on this machine (no AI call):", flush=True)
     subprocess.run([sys.executable, str(target / ".claude" / "probe.py")], cwd=target)
-    print("Edit the priority list or add an agent: uv run .claude/panel.py")
+    print("In Claude Code: /aio overview (summary), /aio panel (edit the priority list, add an agent), /aio probe"
+          "\n(agy: /aio overview, Codex: $aio overview)")
 
     print('\nAdd to .claude/settings.json (permissions.allow):\n  "Bash(uv run .claude/delegate.py:*)"\n'
           '  "Bash(uv run .claude/probe.py:*)"')

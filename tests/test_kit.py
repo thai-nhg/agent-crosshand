@@ -175,7 +175,7 @@ class Install(unittest.TestCase):
             self.assertEqual((proj / "AGENTS.md").read_text(encoding="utf-8").count("## Dispatch"), 1)
             self.assertEqual((proj / ".gitignore").read_text(encoding="utf-8").splitlines().count(".handoff/"), 1)
             for f in (".claude/delegate.py", ".claude/probe.py", ".claude/panel.py", "CLAUDE.md", ".handoff/STATE.md",
-                      ".claude/AI_ORCHESTRATION/core/reviewer-agent.md"):
+                      ".claude/AI_ORCHESTRATION/core/reviewer-agent.md", ".claude/commands/aio.md", ".agents/skills/aio/SKILL.md"):
                 self.assertTrue((proj / f).is_file(), f)
 
             # re-install refreshes role files
@@ -301,6 +301,12 @@ class Panel(unittest.TestCase):
         self.assertEqual(self.req("POST", "/api/tiers", {"tiers": None}, origin=False)[0], 403)
         self.assertEqual(self.req("GET", "/")[0], 200)
         self.assertEqual(self.req("GET", "/api/state", host=f"localhost:{self.port}")[0], 200)
+
+    def test_overview(self):
+        text = panel.overview(panel.state())
+        for s in ("codex      1 models", "not found: agy, kiro, copilot", "Tiers (defaults)", "deep      codex(high)",
+                  "fast      codex(low)", "Log:"):
+            self.assertIn(s, text)
 
     def test_tiers_validated_and_saved(self):
         self.assertEqual(self.req("POST", "/api/tiers", {"tiers": {"deep": [["rm -rf", None, None]]}})[0], 400)

@@ -1,7 +1,8 @@
 """Local panel: agents/models found on this machine, the tier priority list, and the call log.
 
-Usage: uv run <path>/panel.py [--port N] [--no-browser]   (run it from the project root to see its log)
-Serves on 127.0.0.1 only, behind a random token in the URL. Ctrl+C stops it.
+Usage: uv run <path>/panel.py [--port N] [--no-browser] [--overview]   (run it from the project root to see its log)
+--overview prints a text summary (agents, tier lists, last calls) and exits without starting the server.
+Serves on 127.0.0.1 only (port 2310, or a free one if busy), behind a random token in the URL. Ctrl+C stops it.
 Edits go to ~/.ai-orchestration/agents.json; the log is read from ./.handoff/log.jsonl.
 """
 import argparse
@@ -21,6 +22,7 @@ import probe  # noqa: E402
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,29}$")
 SPEC_KEYS = ("read_only_args", "write_args", "model_args", "effort_args", "models_cmd")
 MAX_BODY = 64_000
+PORT = 2310
 
 
 def str_list(v, required: bool = False) -> list[str]:
@@ -100,6 +102,27 @@ def state() -> dict:
             "config_path": str(delegate.CONFIG), "log_path": str(delegate.ROOT / ".handoff" / "log.jsonl")}
 
 
+def overview(st: dict) -> str:
+    """Plain-text summary of state() for the terminal (/aio overview)."""
+    out = [f"Config: {st['config_path']}", "Agents:"]
+    for agent, e in st["detected"].items():
+        out.append(f"  {agent:10} {len(e.get('models') or [])} models" + (f"  ERROR: {e['error']}" if e.get("error") else ""))
+    missing = [a for a in st["builtin"] if a not in st["detected"]]
+    if missing:
+        out.append(f"  not found: {', '.join(missing)}")
+    out.append("Tiers (" + ("your edits" if st["tiers"] else "defaults") + "):")
+    tiers = st["tiers"] or st["defaults"]
+    for tier in st["tier_names"]:
+        rows = [a + (f"({', '.join(x for x in (m, e) if x)})" if m or e else "") for a, m, e in tiers.get(tier, [])]
+        out.append(f"  {tier:9} {' -> '.join(rows) or '(empty)'}")
+    log = st["log"]
+    out.append(f"Log: {len(log)} calls ({st['log_path']})")
+    for r in log[-5:]:
+        status = f"ERROR: {r['error'][:60]}" if r.get("error") else f"exit {r.get('exit_code')}"
+        out.append(f"  {r.get('ts', '?')}  {r.get('agent', '?')}  {r.get('model') or '-'}  {r.get('seconds', '?')}s  {status}")
+    return "\n".join(out)
+
+
 def make_server(token: str, port: int = 0) -> http.server.HTTPServer:
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -165,21 +188,35 @@ def make_server(token: str, port: int = 0) -> http.server.HTTPServer:
                 return self.send(400, {"error": str(e)})
             self.send(200, state())
 
-    return http.server.HTTPServer(("127.0.0.1", port), Handler)
+    class Server(http.server.HTTPServer):
+        # on Windows SO_REUSEADDR lets a second panel steal a port in use; elsewhere it only skips TIME_WAIT
+        allow_reuse_address = sys.platform != "win32"
+
+    return Server(("127.0.0.1", port), Handler)
 
 
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--port", type=int, default=0)
+    p.add_argument("--port", type=int, help=f"default {PORT}, or a free one if {PORT} is busy")
     p.add_argument("--no-browser", action="store_true")
+    p.add_argument("--overview", action="store_true", help="print a text summary and exit (no server)")
     a = p.parse_args()
     if not delegate.CONFIG.exists():
         print("No agents.json yet: probing this machine first...")
         probe.probe()
+    if a.overview:
+        print(overview(state()))
+        return 0
     token = secrets.token_urlsafe(16)
-    server = make_server(token, a.port)
-    url = f"http://127.0.0.1:{server.server_port}/?t={token}"
+    try:
+        server = make_server(token, PORT if a.port is None else a.port)
+    except OSError:
+        if a.port is not None:
+            raise
+        print(f"Port {PORT} is busy, using a free one.")
+        server = make_server(token, 0)
+    url = f"http://localhost:{server.server_port}/?t={token}"  # server still binds 127.0.0.1 only
     print(f"Panel: {url}\nCtrl+C to stop.", flush=True)
     if not a.no_browser:
         webbrowser.open(url)
@@ -236,7 +273,7 @@ try { const t = localStorage.getItem("panel-theme"); if (t === "light" || t === 
 html { background: var(--bg); }
 body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased; transition: background-color .2s, color .2s; }
-main { max-width: 1120px; margin: 0 auto; padding: 28px 16px 96px; }
+main { max-width: 1560px; margin: 0 auto; padding: 28px clamp(16px, 3vw, 40px) 96px; }
 code, .mono { font-family: var(--mono); font-size: 12px; }
 h1 { font-size: 22px; letter-spacing: -.01em; margin: 0; display: flex; align-items: center; gap: 10px; }
 h2 { font-size: 15px; margin: 0; }
@@ -325,7 +362,17 @@ select:hover, input:hover, textarea:hover { border-color: var(--faint); }
 select:focus, input:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 textarea { width: 100%; min-height: 64px; font-family: var(--mono); font-size: 12px; resize: vertical; }
 label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); font-weight: 500; }
-.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.field-label { display: flex; align-items: center; gap: 6px; color: var(--text); font-weight: 600; }
+.req { font-size: 11px; font-weight: 500; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 0 7px; }
+.hint { color: var(--faint); font-size: 12px; font-weight: 400; }
+.add-form { display: grid; grid-template-columns: minmax(260px, 1fr) 2fr; gap: 24px; }
+.add-main { display: flex; flex-direction: column; gap: 14px; }
+.add-opt { border-left: 1px solid var(--line); padding-left: 24px; min-width: 0; }
+.card-foot { display: flex; justify-content: flex-end; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--surface-2);
+  border-radius: 0 0 var(--radius) var(--radius); }
+.head-icon { width: 32px; height: 32px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
+.head-icon svg { width: 17px; height: 17px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* tiers */
@@ -381,6 +428,8 @@ tr.failed td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
   .tier-row > :nth-child(6) { grid-area: 4 / 2 / 5 / 4; margin-top: 0; }
   .two { grid-template-columns: 1fr; }
   .grid { grid-template-columns: 1fr; }
+  .add-form { grid-template-columns: 1fr; }
+  .add-opt { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 16px; }
   [role=radiogroup] button span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
@@ -523,27 +572,36 @@ function renderAgents() {
   } }, icon("refresh"), el("span", {}, "Rà lại"));
 
   const f = {};
-  const field = (k, label, ph) => el("label", { class: "field" }, label, f[k] = el("textarea", { placeholder: ph, spellcheck: "false" }));
+  const field = (k, label, hint, tag) => el("label", { class: "field" },
+    el("span", { class: "field-label" }, label, tag ? el("span", { class: "req" }, tag) : null),
+    f[k] = el("textarea", { spellcheck: "false", rows: 3 }), el("span", { class: "hint" }, hint));
   const form = el("div", { class: "card" },
-    el("div", { class: "card-head" }, el("div", {}, el("h2", {}, "Thêm agent mà máy không tự rà ra"),
-      el("p", { class: "sub" }, "Mỗi dòng là một tham số. Lệnh chạy phải có {brief}; {model} và {effort} được thay khi có."))),
-    el("div", { class: "card-body stack" },
-      el("div", { class: "note warn" }, "Kit không kiểm chứng được chế độ chỉ đọc của agent tự thêm. Hãy chắc rằng tham số chỉ đọc là đúng."),
-      el("label", { class: "field", style: "max-width:260px" }, "Tên agent", f.name = el("input", { placeholder: "kimi", maxlength: 30, spellcheck: "false" })),
-      el("div", { class: "form-grid" },
-        field("run", "Lệnh chạy", "kimi\n-p\n{brief}"),
-        field("read_only_args", "Tham số chỉ đọc", "--read-only"),
-        field("write_args", "Tham số cho phép ghi (trống = không hỗ trợ --write)", ""),
-        field("model_args", "Tham số model", "--model\n{model}"),
-        field("effort_args", "Tham số effort", "--effort\n{effort}"),
-        field("models_cmd", "Lệnh liệt kê model (tuỳ chọn)", "kimi\nmodels")),
-      el("div", { class: "row" }, el("button", { class: "btn", onclick: async () => {
-        const lines = k => f[k].value.split("\n").map(s => s.trim()).filter(Boolean);
-        const spec = {}; for (const k of ["run", "read_only_args", "write_args", "model_args", "effort_args", "models_cmd"]) spec[k] = lines(k);
-        const name = f.name.value.trim();
-        try { await api("/api/custom", { name, spec }); load(await api("/api/probe", {}), true); say("Đã thêm " + name + "."); }
-        catch (x) { say(x.message, true); }
-      } }, icon("plus"), el("span", {}, "Thêm agent")))));
+    el("div", { class: "card-head" }, el("div", { class: "row", style: "flex-wrap:nowrap; gap:12px" },
+      el("span", { class: "head-icon" }, icon("plus")),
+      el("div", {}, el("h2", {}, "Thêm agent mà máy không tự rà ra"),
+        el("p", { class: "sub" }, "Mỗi dòng là một tham số. {brief}, {model}, {effort} được thay khi chạy.")))),
+    el("div", { class: "card-body add-form" },
+      el("div", { class: "add-main" },
+        el("label", { class: "field" }, el("span", { class: "field-label" }, "Tên agent", el("span", { class: "req" }, "bắt buộc")),
+          f.name = el("input", { maxlength: 30, spellcheck: "false", autocomplete: "off" }),
+          el("span", { class: "hint" }, "Chữ thường, số, - hoặc _.")),
+        field("run", "Lệnh chạy", "Dòng đầu là tên chương trình; phải có {brief}.", "bắt buộc"),
+        el("div", { class: "note warn" }, "Kit không kiểm chứng được chế độ chỉ đọc của agent tự thêm. Hãy chắc rằng tham số chỉ đọc là đúng.")),
+      el("div", { class: "add-opt" },
+        el("h3", {}, "Tham số tuỳ chọn"),
+        el("div", { class: "form-grid" },
+          field("read_only_args", "Chỉ đọc", "Thêm khi chạy không có --write."),
+          field("write_args", "Cho phép ghi", "Để trống: agent không nhận --write."),
+          field("model_args", "Model", "Dùng {model}."),
+          field("effort_args", "Effort", "Dùng {effort}."),
+          field("models_cmd", "Lệnh liệt kê model", "Probe lấy từ đầu mỗi dòng output.")))),
+    el("div", { class: "card-foot" }, el("button", { class: "btn", onclick: async () => {
+      const lines = k => f[k].value.split("\n").map(s => s.trim()).filter(Boolean);
+      const spec = {}; for (const k of ["run", "read_only_args", "write_args", "model_args", "effort_args", "models_cmd"]) spec[k] = lines(k);
+      const name = f.name.value.trim();
+      try { await api("/api/custom", { name, spec }); load(await api("/api/probe", {}), true); say("Đã thêm " + name + "."); }
+      catch (x) { say(x.message, true); }
+    } }, icon("plus"), el("span", {}, "Thêm agent"))));
 
   const customs = Object.keys(S.custom);
   const customList = el("div", { class: "card" },

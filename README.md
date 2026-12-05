@@ -10,7 +10,8 @@ scripts/delegate.py     Chạy một agent CLI, chỉ in câu trả lời (chỉ
 scripts/probe.py        Rà máy: tìm agent CLI và danh sách model (không gọi AI)
 scripts/panel.py        Trang localhost: xem agent/model, sửa thứ tự ưu tiên, xem log
 scripts/install.py      Cài kit vào một dự án khác
-templates/              AGENTS.md và STATE.md mẫu
+templates/              AGENTS.md, STATE.md mẫu và lệnh /aio cho Claude Code (commands/aio.md)
+.agents/skills/aio/     Skill aio cho Codex ($aio) và agy (/aio)
 AI_ORCHESTRATION/       Hướng dẫn agent và workflow (core, back-end, front-end, database)
 tests/                  Test cho delegate.py và install.py (không gọi worker thật)
 ```
@@ -78,10 +79,15 @@ Mỗi máy có agent và gói đăng ký khác nhau, nên model/effort không gh
 - `uv run .claude/probe.py` rà PATH, rồi hỏi từng CLI tìm được danh sách model (`agy models`, `kiro-cli chat --list-models`, cache của codex, `copilot help config`). Không gọi AI. Kết quả ở `~/.ai-orchestration/agents.json`, dùng chung cho mọi dự án trên máy. `install.py` tự chạy probe. `--ping` gửi thử "Reply OK" để kiểm tra đăng nhập (tốn chút quota).
 - `delegate.py auto --role X` lấy danh sách ưu tiên của tier đó, chạy agent đầu tiên có trên máy, gặp lỗi quota/login thì chuyển sang dòng tiếp theo. Câu trả lời có thêm dòng `agent: <tên>`; muốn hỏi tiếp thì dùng tên đó kèm `--session`.
 - Chưa sửa gì thì danh sách mặc định gồm mọi agent rà được theo thứ tự codex → agy → kiro → copilot, dùng model mặc định của CLI, effort high/medium/low cho deep/standard/fast.
-- `uv run .claude/panel.py` mở trang trên localhost (`127.0.0.1`, có token ngẫu nhiên trong URL; Ctrl+C để tắt):
+- `uv run .claude/panel.py` mở trang `http://localhost:2310` (chỉ nghe `127.0.0.1`; cổng bận thì lấy cổng trống khác; có token ngẫu nhiên trong URL; Ctrl+C để tắt):
   - **Agents**: agent và model rà được, nút Rà lại, form thêm agent mà probe không tìm ra (vd Kimi): lệnh chạy có `{brief}`, tham số chỉ đọc, tham số ghi, tham số model.
   - **Ưu tiên**: sắp xếp agent/model/effort cho từng tier, Lưu hoặc Về mặc định.
   - **Log**: thống kê `.handoff/log.jsonl` của dự án theo agent/model/role (lần gọi, lỗi, giây, tokens).
+- Trong Claude Code, panel không tự mở; gọi bằng lệnh `/aio` (install.py chép vào `.claude/commands/aio.md`):
+  - `/aio overview`: in tóm tắt ngay trong terminal (agent, số model, thứ tự ưu tiên từng tier, 5 lần gọi gần nhất), không mở trình duyệt. Tương đương `uv run .claude/panel.py --overview`.
+  - `/aio panel`: chạy panel ở nền, mở tab trình duyệt và in URL; bảo Claude dừng khi xong.
+  - `/aio probe`: rà lại CLI và model.
+  - Codex và agy: install.py chép thêm skill `.agents/skills/aio/SKILL.md` (cả hai CLI đều đọc thư mục này). Trong agy gõ `/aio overview`, trong Codex gõ `$aio overview` (Codex gọi skill bằng `$`). Với `panel`, agent mở panel trong cửa sổ riêng để không bị treo lượt chat.
 - Agent tự thêm chỉ trả về stdout (không có tokens/session). Kit không kiểm chứng được chế độ chỉ đọc của chúng.
 
 - Agent: `auto`, `agy`, `codex`, `kiro`, `copilot`, hoặc tên agent tự thêm. Mặc định chỉ đọc; `--write` cho phép ghi (Copilot chưa hỗ trợ).
