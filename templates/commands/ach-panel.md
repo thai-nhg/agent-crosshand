@@ -1,5 +1,5 @@
 ---
-description: AI Orchestration kit - open the local panel page (priority list, agents, log)
+description: agent-crosshand - open the local panel page (priority list, agents, log)
 allowed-tools: Bash(uv run .claude/panel.py), PowerShell(uv run .claude/panel.py)
 ---
 

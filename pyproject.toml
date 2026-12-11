@@ -1,0 +1,30 @@
+[project]
+name = "agent-crosshand"
+version = "0.2.0"
+description = "Claude Code orchestrates headless agent CLIs (codex, agy, kiro, copilot) as workers"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = []  # the scripts use the standard library only
+
+[project.urls]
+Homepage = "https://github.com/thai-nhg/agent-crosshand"
+
+[project.scripts]
+agent-crosshand = "agent_crosshand.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["agent_crosshand"]
+
+# the kit keeps its repo layout under agent_crosshand/kit/, so scripts/install.py finds it the same way
+[tool.hatch.build.targets.wheel.force-include]
+"scripts" = "agent_crosshand/kit/scripts"
+"crosshand" = "agent_crosshand/kit/crosshand"
+"templates" = "agent_crosshand/kit/templates"
+".agents/skills/ach" = "agent_crosshand/kit/.agents/skills/ach"
+"pyproject.toml" = "agent_crosshand/kit/pyproject.toml"

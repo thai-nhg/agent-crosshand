@@ -1,0 +1,73 @@
+name: Release
+
+# Push a tag vX.Y.Z (same as `version` in pyproject.toml): test, build, publish to PyPI, create the GitHub release.
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - name: Tag matches pyproject version
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != pyproject version $v"; exit 1; }
+      - name: Unit tests
+        run: uv run --no-project --python 3.12 python -m unittest discover tests
+      - name: Build
+        run: uv build
+      - name: Smoke test (install the wheel as a tool, install the kit into an empty project)
+        run: |
+          export UV_TOOL_DIR="$RUNNER_TEMP/tools" UV_TOOL_BIN_DIR="$RUNNER_TEMP/bin"
+          uv tool install --python 3.12 dist/*.whl
+          mkdir "$RUNNER_TEMP/proj"
+          "$RUNNER_TEMP/bin/agent-crosshand" install "$RUNNER_TEMP/proj" --quiet
+          test -f "$RUNNER_TEMP/proj/.claude/delegate.py"
+          test -f "$RUNNER_TEMP/proj/.agents/skills/ach/SKILL.md"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  # separate job: only this one can get a PyPI credential (Trusted Publishing, no token stored)
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/agent-crosshand
+    permissions:
+      id-token: write
+    steps:
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Publish
+        run: uv publish
+
+  github-release:
+    needs: pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

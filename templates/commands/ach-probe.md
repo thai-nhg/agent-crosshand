@@ -1,5 +1,5 @@
 ---
-description: AI Orchestration kit - rescan agent CLIs and their models (no AI call)
+description: agent-crosshand - rescan agent CLIs and their models (no AI call)
 allowed-tools: Bash(uv run .claude/probe.py), PowerShell(uv run .claude/probe.py)
 ---
 

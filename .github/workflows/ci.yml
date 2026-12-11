@@ -25,6 +25,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      # stdlib only, no pyproject: uv just provides Python. Tests never call a real agent CLI.
+      # stdlib only: --no-project skips building the package. Tests never call a real agent CLI.
       - name: Unit tests
         run: uv run --no-project --python 3.12 python -m unittest discover tests -v
+      # the uv tool package: build it, install it into a throwaway tool dir, install the kit into an empty project
+      - name: Package
+        shell: bash
+        run: |
+          uv build --wheel
+          export UV_TOOL_DIR="$RUNNER_TEMP/tools" UV_TOOL_BIN_DIR="$RUNNER_TEMP/bin"
+          uv tool install --python 3.12 dist/*.whl
+          mkdir "$RUNNER_TEMP/proj"
+          "$RUNNER_TEMP/bin/agent-crosshand" version
+          "$RUNNER_TEMP/bin/agent-crosshand" install "$RUNNER_TEMP/proj" --quiet
+          test -f "$RUNNER_TEMP/proj/.claude/delegate.py"
+          test -f "$RUNNER_TEMP/proj/.claude/crosshand-version.json"
+          test -f "$RUNNER_TEMP/proj/.agents/skills/ach/SKILL.md"
