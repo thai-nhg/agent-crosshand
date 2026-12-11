@@ -1,4 +1,4 @@
-# AI Orchestration Kit
+# agent-crosshand
 
 This folder contains reusable AI agent and workflow instructions for software development tasks.
 

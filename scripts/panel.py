@@ -1,9 +1,9 @@
-"""Local panel: agents/models found on this machine, the tier priority list, and the call log.
+"""Local panel: workers running now, agents/models found on this machine, the tier priority list, and the call log.
 
 Usage: uv run <path>/panel.py [--port N] [--no-browser] [--overview]   (run it from the project root to see its log)
 --overview prints a text summary (agents, tier lists, last calls) and exits without starting the server.
 Serves on 127.0.0.1 only (port 2310, or a free one if busy), behind a random token in the URL. Ctrl+C stops it.
-Edits go to ~/.ai-orchestration/agents.json; the log is read from ./.handoff/log.jsonl.
+Edits go to ~/.agent-crosshand/agents.json; the log is read from ./.handoff/log.jsonl.
 """
 import argparse
 import http.server
@@ -11,6 +11,7 @@ import json
 import re
 import secrets
 import sys
+import time
 import urllib.parse
 import webbrowser
 from pathlib import Path
@@ -20,6 +21,7 @@ import delegate  # noqa: E402
 import probe  # noqa: E402
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,29}$")
+TRANSCRIPT = re.compile(r"^\d{8}T\d{6}-[a-z0-9_-]+-\d+\.log$")  # names made by delegate.keep_transcript
 SPEC_KEYS = ("read_only_args", "write_args", "model_args", "effort_args", "models_cmd")
 MAX_BODY = 64_000
 PORT = 2310
@@ -61,6 +63,18 @@ def check_tiers(tiers, cfg: dict) -> dict | None:
     return out
 
 
+def apply_allow(body: dict, cfg: dict) -> None:
+    agent, allow = body.get("agent"), str_list(body.get("allow"))
+    if agent not in {*delegate.BUILTIN, *cfg["custom"]}:
+        raise ValueError(f"unknown agent {agent!r}")
+    bad = [x for x in allow if not delegate.ALLOW.match(x)]
+    if bad:
+        raise ValueError("server/tool only (letters, digits, _ or -): " + ", ".join(bad))
+    cfg["allow"][agent] = list(dict.fromkeys(allow))
+    if not allow:
+        cfg["allow"].pop(agent)
+
+
 def apply_custom(body: dict, cfg: dict) -> None:
     name = body.get("name")
     if not (isinstance(name, str) and NAME.match(name)) or name in delegate.BUILTIN or name == "auto":
@@ -68,6 +82,7 @@ def apply_custom(body: dict, cfg: dict) -> None:
     if body.get("delete"):
         cfg["custom"].pop(name, None)
         cfg["detected"].pop(name, None)
+        cfg["allow"].pop(name, None)
         if cfg["tiers"]:
             cfg["tiers"] = {t: [r for r in rows if r[0] != name] for t, rows in cfg["tiers"].items()}
         return
@@ -80,11 +95,19 @@ def apply_custom(body: dict, cfg: dict) -> None:
     cfg["custom"][name] = {"run": run, **{k: str_list(spec.get(k)) for k in SPEC_KEYS}}
 
 
-def read_log(limit: int = 2000) -> list[dict]:
+def read_activity(query: dict) -> list[dict]:
+    """Last 200 activity lines of a running worker (?pid=) or a kept transcript (?file=)."""
+    pid, name = query.get("pid", [""])[0], query.get("file", [""])[0]
+    if pid.isdigit():
+        f = delegate.ROOT / ".handoff" / "running" / f"{int(pid)}.log"
+    elif TRANSCRIPT.match(name):
+        f = delegate.ROOT / ".handoff" / "sessions" / name
+    else:
+        raise ValueError("pid=<number> or file=<transcript name>")
     try:
-        lines = (delegate.ROOT / ".handoff" / "log.jsonl").read_text(encoding="utf-8").splitlines()[-limit:]
+        lines = f.read_text(encoding="utf-8").splitlines()[-200:]
     except OSError:
-        return []
+        return []  # finished (moved) or not started yet
     out = []
     for line in lines:
         try:
@@ -94,22 +117,65 @@ def read_log(limit: int = 2000) -> list[dict]:
     return out
 
 
+def usage(log: list[dict], now: float) -> dict:
+    """agent -> {today, week: {calls, input, output}} from the log."""
+    day, out = time.strftime("%Y-%m-%d", time.localtime(now)), {}
+    for r in log:
+        t = delegate.epoch(r.get("ts"))
+        if t is None or t < now - 7 * 86400:
+            continue
+        tk = r.get("tokens") or {}
+        for span in ("week", "today") if r["ts"].startswith(day) else ("week",):
+            x = out.setdefault(r.get("agent") or "?", {}).setdefault(span, {"calls": 0, "input": 0, "output": 0})
+            x["calls"] += 1
+            x["input"] += tk.get("input") or 0
+            x["output"] += tk.get("output") or 0
+    return out
+
+
+def resumable(log: list[dict], cool: dict, now: float) -> list[dict]:
+    """Unfinished sessions of the last 7 days whose agent is no longer cooling: newest 5. The panel only copies the
+    resume command; it never runs a worker."""
+    done = {r.get("session") for r in log if r.get("exit_code") == 0}
+    out = [r for r in log if r.get("resume") and r.get("exit_code") not in (0, None) and r.get("session") not in done
+           and (delegate.epoch(r.get("ts")) or 0) > now - 7 * 86400 and (r.get("agent"), r.get("model")) not in cool]
+    return [{k: r.get(k) for k in ("ts", "agent", "model", "label", "resume", "cwd", "error", "session")}
+            for r in out[-5:][::-1]]
+
+
 def state() -> dict:
     cfg = delegate.load_config()
+    log, now, cool = delegate.read_log(), time.time(), delegate.cooling()
     return {**cfg, "defaults": delegate.default_tiers(cfg), "builtin": list(delegate.BUILTIN),
-            "efforts": list(delegate.EFFORTS), "tier_names": list(delegate.TIERS), "log": read_log(),
+            "efforts": list(delegate.EFFORTS), "tier_names": list(delegate.TIERS), "log": log,
+            "running": delegate.read_running(), "now": now, "usage": usage(log, now),
+            "cooling": {f"{a}|{m or ''}": c for (a, m), c in cool.items()}, "resumable": resumable(log, cool, now),
+            "health": {a: e.get("auth", "unknown") for a, e in cfg["detected"].items()}, "login_cmd": probe.LOGIN_CMD,
+            "update": delegate.update_notice(),
             "role_tiers": {name: delegate.role_tier(f) for name, f in sorted(delegate.roles().items())},
             "config_path": str(delegate.CONFIG), "log_path": str(delegate.ROOT / ".handoff" / "log.jsonl")}
 
 
 def overview(st: dict) -> str:
-    """Plain-text summary of state() for the terminal (/aio-overview)."""
-    out = [f"Config: {st['config_path']}", "Agents:"]
+    """Plain-text summary of state() for the terminal (/ach-overview)."""
+    out = ([st["update"]] if st.get("update") else []) + [f"Running: {len(st['running'])}"]
+    for r in st["running"]:
+        out.append(f"  {r.get('label') or '-'}  {r.get('agent')}  {r.get('role') or '-'}  {int(time.time() - r.get('started', 0))}s"
+                   f"{'  WRITE' if r.get('write') else ''}  {r.get('task', '')[:70]}")
+    out += [f"Config: {st['config_path']}", "Agents:"]
     for agent, e in st["detected"].items():
-        out.append(f"  {agent:10} {len(e.get('models') or [])} models" + (f"  ERROR: {e['error']}" if e.get("error") else ""))
+        today = st["usage"].get(agent, {}).get("today")
+        out.append(f"  {agent:10} {len(e.get('models') or [])} models"
+                   + (f"  today: {today['calls']} calls, {today['input'] + today['output']} tokens" if today else "")
+                   + (f"  NOT LOGGED IN: {st['login_cmd'].get(agent, agent + ' login')}" if e.get("auth") == "missing" else "")
+                   + (f"  ERROR: {e['error']}" if e.get("error") else ""))
+    for key, c in st["cooling"].items():
+        out.append(f"  cooling   {key.rstrip('|')} until {delegate.stamp(c['until'])}: {c['reason']}")
     missing = [a for a in st["builtin"] if a not in st["detected"]]
     if missing:
         out.append(f"  not found: {', '.join(missing)}")
+    for agent, tools in st["allow"].items():
+        out.append(f"  {agent:10} auto-approves: {', '.join(tools)}")
     out.append("Tiers (" + ("your edits" if st["tiers"] else "defaults") + "):")
     tiers = st["tiers"] or st["defaults"]
     for tier in st["tier_names"]:
@@ -119,7 +185,11 @@ def overview(st: dict) -> str:
     out.append(f"Log: {len(log)} calls ({st['log_path']})")
     for r in log[-5:]:
         status = f"ERROR: {r['error'][:60]}" if r.get("error") else f"exit {r.get('exit_code')}"
-        out.append(f"  {r.get('ts', '?')}  {r.get('agent', '?')}  {r.get('model') or '-'}  {r.get('seconds', '?')}s  {status}")
+        status = f"NEEDS: {'; '.join(r['needs'])[:60]}" if r.get("needs") else status
+        out.append(f"  {r.get('ts', '?')}  {r.get('label') or '-'}  {r.get('agent', '?')}  {r.get('model') or '-'}  {r.get('seconds', '?')}s  {status}")
+    if st["resumable"]:
+        out.append("Can resume (run in that folder):")
+        out += [f"  {r['ts']}  {r.get('label') or '-'}  {r['resume']}" for r in st["resumable"]]
     return "\n".join(out)
 
 
@@ -157,6 +227,13 @@ def make_server(token: str, port: int = 0) -> http.server.HTTPServer:
                 return self.send(200, PAGE.encode(), "text/html; charset=utf-8")
             if path == "/api/state":
                 return self.send(200, state())
+            if path == "/api/running":
+                return self.send(200, delegate.read_running())
+            if path == "/api/activity":
+                try:
+                    return self.send(200, read_activity(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)))
+                except ValueError as e:
+                    return self.send(400, {"error": str(e)})
             self.send(404, {"error": "not found"})
 
         def do_POST(self):
@@ -180,6 +257,10 @@ def make_server(token: str, port: int = 0) -> http.server.HTTPServer:
                     cfg = delegate.load_config()
                     apply_custom(body, cfg)
                     delegate.save_config(cfg)
+                elif path == "/api/allow":
+                    cfg = delegate.load_config()
+                    apply_allow(body, cfg)
+                    delegate.save_config(cfg)
                 elif path == "/api/probe":
                     probe.probe()
                 else:
@@ -202,6 +283,7 @@ def main() -> int:
     p.add_argument("--no-browser", action="store_true")
     p.add_argument("--overview", action="store_true", help="print a text summary and exit (no server)")
     a = p.parse_args()
+    delegate.refresh_kit()
     if not delegate.CONFIG.exists():
         print("No agents.json yet: probing this machine first...")
         probe.probe()
@@ -248,6 +330,7 @@ try { const t = localStorage.getItem("panel-theme"); if (t === "light" || t === 
   --ok: #15803d; --ok-soft: #e7f6ec; --bad: #c62828; --bad-soft: #fdecec; --warn: #a16207; --warn-soft: #fdf5e1;
   --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 1px 3px rgba(16, 24, 40, .06);
   --shadow-lg: 0 8px 24px rgba(16, 24, 40, .14);
+  --fb: #c2410c;
   --radius: 10px; --radius-sm: 7px;
   --mono: ui-monospace, "Cascadia Code", Consolas, "SF Mono", monospace;
   --z-sticky: 10; --z-toast: 20;
@@ -258,7 +341,7 @@ try { const t = localStorage.getItem("panel-theme"); if (t === "light" || t === 
     --bg: #0e1015; --surface: #161920; --surface-2: #1d2129; --text: #e7e9ee; --muted: #a7adba; --faint: #8b93a1;
     --line: #272c36; --line-strong: #343a46;
     --accent: #8b8df9; --accent-hover: #a3a5fb; --accent-soft: #24264a; --accent-text: #0e1015;
-    --ok: #4ade80; --ok-soft: #12291b; --bad: #f87171; --bad-soft: #351718; --warn: #fbbf24; --warn-soft: #33270c;
+    --ok: #4ade80; --ok-soft: #12291b; --bad: #f87171; --bad-soft: #351718; --warn: #fbbf24; --warn-soft: #33270c; --fb: #fb923c;
     --shadow: 0 0 0 1px rgba(255, 255, 255, .02); --shadow-lg: 0 8px 28px rgba(0, 0, 0, .55);
   }
 }
@@ -267,7 +350,7 @@ try { const t = localStorage.getItem("panel-theme"); if (t === "light" || t === 
   --bg: #0e1015; --surface: #161920; --surface-2: #1d2129; --text: #e7e9ee; --muted: #a7adba; --faint: #8b93a1;
   --line: #272c36; --line-strong: #343a46;
   --accent: #8b8df9; --accent-hover: #a3a5fb; --accent-soft: #24264a; --accent-text: #0e1015;
-  --ok: #4ade80; --ok-soft: #12291b; --bad: #f87171; --bad-soft: #351718; --warn: #fbbf24; --warn-soft: #33270c;
+  --ok: #4ade80; --ok-soft: #12291b; --bad: #f87171; --bad-soft: #351718; --warn: #fbbf24; --warn-soft: #33270c; --fb: #fb923c;
   --shadow: 0 0 0 1px rgba(255, 255, 255, .02); --shadow-lg: 0 8px 28px rgba(0, 0, 0, .55);
 }
 * { box-sizing: border-box; }
@@ -330,6 +413,15 @@ p { margin: 0; }
 .note.bad { background: var(--bad-soft); color: var(--bad); }
 .note.warn { background: var(--warn-soft); color: var(--warn); }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.count.live { color: var(--ok); }
+.act { max-height: 360px; overflow: auto; padding: 8px 14px 12px; font-size: 12.5px; }
+.act-row { display: grid; grid-template-columns: 62px 14px 1fr; gap: 8px; padding: 2px 0; line-height: 1.45; }
+.act-row .when { color: var(--faint); font-variant-numeric: tabular-nums; }
+.act-row.k-tool .k { color: var(--accent); } .act-row.k-ok .k { color: var(--ok); }
+.act-row.k-fail, .act-row.k-err { color: var(--bad); }
+.act-row.k-think, .act-row.k-done, .act-row.k-start { color: var(--muted); }
+.allow-box { display: grid; gap: 6px; margin: 6px 0; }
+.allow-box textarea { width: 100%; }
 .empty { text-align: center; padding: 28px 16px; color: var(--muted); }
 
 /* add-agent form, closed by default */
@@ -414,6 +506,64 @@ tr.err-detail:hover td, tr.err-detail td { background: none; }
 .tokbar i::before { content: ""; display: block; height: 100%; width: var(--w); background: var(--accent); border-radius: inherit; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px; }
 
+/* map (topology) */
+.map-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+.map-wrap.has-side { grid-template-columns: minmax(0, 1fr) 300px; }
+.legend { display: flex; gap: 6px 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.legend i.l-active { background: var(--ok); } .legend i.l-recent { background: var(--warn); } .legend i.l-error { background: var(--bad); }
+.legend i.l-fb { width: 16px; height: 0; border-radius: 0; border-top: 2px dashed var(--fb); }
+.topo { position: relative; height: clamp(360px, 62vh, 640px); overflow: hidden; touch-action: none; cursor: grab; border-radius: 0 0 var(--radius) var(--radius);
+  background-color: var(--bg); background-image: radial-gradient(var(--line-strong) 1px, transparent 1px); background-size: 20px 20px; }
+.topo.dragging { cursor: grabbing; }
+.topo > svg { width: 100%; height: 100%; display: block; }
+.topo-models { position: absolute; left: 12px; top: 12px; align-items: center; }
+.topo-models .lbl { padding: 0 6px 0 8px; font-size: 12.5px; color: var(--muted); }
+.topo-tools { position: absolute; left: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 2px; padding: 3px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: var(--shadow); }
+.n { cursor: pointer; outline: none; }
+.n.orch { cursor: default; }
+.n rect.box { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.5; transition: stroke .2s; }
+.n.orch rect.box { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+.n.s-active rect.box { stroke: var(--ok); stroke-width: 2.5; }
+.n.s-recent rect.box { stroke: var(--warn); stroke-width: 2; }
+.n.s-error rect.box { stroke: var(--bad); stroke-width: 2; }
+.n.s-healthy rect.box { stroke: var(--ok); stroke-opacity: .45; }
+.n.s-idle rect.box { stroke-dasharray: 4 4; fill: none; }
+.n.s-idle text { opacity: .7; }
+.n.sel rect.box { stroke-width: 3.5; }
+.n:hover rect.box { stroke-width: 2.5; }
+.n rect.ring { fill: none; stroke: none; }
+.n:focus-visible rect.ring { stroke: var(--accent); stroke-width: 2; }
+.n text.t { fill: var(--text); font-weight: 650; font-size: 14px; }
+.n.orch text.t { fill: var(--accent); }
+.n text.s { fill: var(--muted); font-size: 11.5px; }
+.n.s-error text.s { fill: var(--bad); }
+.n circle.dot-s { fill: var(--faint); }
+.n.s-active circle.dot-s { fill: var(--ok); animation: pulse 1.2s ease-in-out infinite; }
+.n.s-recent circle.dot-s { fill: var(--warn); } .n.s-error circle.dot-s { fill: var(--bad); } .n.s-healthy circle.dot-s { fill: var(--ok); opacity: .5; }
+@keyframes pulse { 50% { opacity: .25; } }
+.e { fill: none; stroke: var(--line-strong); stroke-width: 1.5; }
+.e.s-active { stroke: var(--ok); stroke-width: 2.5; stroke-dasharray: 7 6; animation: flow .7s linear infinite; }
+.e.s-recent { stroke: var(--warn); stroke-width: 2; } .e.s-error { stroke: var(--bad); stroke-width: 2; }
+.e.s-healthy { stroke: var(--ok); stroke-opacity: .4; } .e.s-idle { stroke-dasharray: 2 5; }
+@keyframes flow { to { stroke-dashoffset: -13; } }
+.fb { fill: none; stroke: var(--fb); stroke-width: 2; stroke-dasharray: 6 4; }
+.fb-hit { fill: none; stroke: transparent; stroke-width: 12; }
+.arr { fill: var(--fb); }
+.m rect { fill: var(--surface-2); stroke: var(--line); }
+.m text { fill: var(--muted); font-family: var(--mono); font-size: 11px; }
+.m.on rect { fill: var(--ok-soft); stroke: var(--ok); } .m.on text { fill: var(--ok); }
+.m.bad rect { fill: var(--bad-soft); stroke: var(--bad); } .m.bad text { fill: var(--bad); }
+.stem { stroke: var(--line-strong); stroke-width: 1.5; }
+.side-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.side-body h3 { font-size: 12.5px; color: var(--muted); font-weight: 600; margin: 6px 0 0; }
+.kv { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.calls { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.calls li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.calls .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 footer.foot { margin-top: 28px; display: flex; gap: 6px 18px; flex-wrap: wrap; color: var(--faint); font-size: 12px; }
 footer.foot code { color: var(--muted); }
 
@@ -439,6 +589,7 @@ footer.foot code { color: var(--muted); }
   .tier-row > :nth-child(5) { grid-area: 2 / 3; justify-self: end; }
   .tier-row > :nth-child(6) { grid-area: 3 / 2 / 4 / 4; }
   .add-body { grid-template-columns: 1fr; }
+  .map-wrap.has-side { grid-template-columns: 1fr; }
   .two { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before { transition: none !important; animation: none !important; } }
@@ -449,7 +600,9 @@ footer.foot code { color: var(--muted); }
   <header class="top">
     <h1><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5v4M12 11.5l-5.5 5.5M12 11.5l5.5 5.5"/></svg></span>Agent Panel</h1>
     <nav class="seg tabs" role="tablist" aria-label="Mục">
-      <button role="tab" data-tab="agents" aria-selected="true">Agents <span class="count" id="count-agents"></span></button>
+      <button role="tab" data-tab="map" aria-selected="true">Sơ đồ <span class="count" id="count-map"></span></button>
+      <button role="tab" data-tab="run" aria-selected="false">Đang chạy <span class="count" id="count-run"></span></button>
+      <button role="tab" data-tab="agents" aria-selected="false">Agents <span class="count" id="count-agents"></span></button>
       <button role="tab" data-tab="tiers" aria-selected="false">Ưu tiên <span class="count" id="count-tiers"></span></button>
       <button role="tab" data-tab="log" aria-selected="false">Log <span class="count" id="count-log"></span></button>
     </nav>
@@ -460,7 +613,9 @@ footer.foot code { color: var(--muted); }
     </div>
   </header>
 
-  <section id="agents" class="stack" role="tabpanel"></section>
+  <section id="map" class="stack" role="tabpanel"></section>
+  <section id="run" class="stack" role="tabpanel" hidden></section>
+  <section id="agents" class="stack" role="tabpanel" hidden></section>
   <section id="tiers" class="stack" role="tabpanel" hidden></section>
   <section id="log" class="stack" role="tabpanel" hidden></section>
   <footer class="foot" id="paths"></footer>
@@ -468,12 +623,12 @@ footer.foot code { color: var(--muted); }
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
 let S = null, draft = null, dirty = false;
-const openModels = new Set();
+const openModels = new Set(), openAllow = new Set();
 const $ = id => document.getElementById(id);
 const SVG = {
   up: '<path d="M12 19V5M5 12l7-7 7 7"/>', down: '<path d="M12 5v14M19 12l-7 7-7-7"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/>', plus: '<path d="M12 5v14M5 12h14"/>',
-  chev: '<path d="m6 9 6 6 6-6"/>', undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  chev: '<path d="m6 9 6 6 6-6"/>', minus: '<path d="M5 12h14"/>', fit: '<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/>', undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
 };
 function icon(name) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -497,7 +652,8 @@ function say(text, bad) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = bad ? "bad" : ""; }, bad ? 6000 : 2400);
 }
 async function api(path, body) {
-  const r = await fetch(path + location.search, body === undefined ? {} :
+  const url = path.includes("?") ? path + "&" + location.search.slice(1) : path + location.search;
+  const r = await fetch(url, body === undefined ? {} :
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || r.status);
@@ -531,16 +687,321 @@ function setTheme(t) {
 document.querySelectorAll("[data-theme-set]").forEach(b => b.addEventListener("click", () => setTheme(b.dataset.themeSet)));
 setTheme(document.documentElement.dataset.theme || "auto");
 
+const failedRun = r => r.exit_code && r.exit_code !== 4;  // 4 = waiting for an approval or an answer, not a failure
 function render() {
   $("paths").replaceChildren(
     el("span", { title: S.config_path }, "Cấu hình ", el("code", {}, S.config_path)),
-    el("span", { title: S.log_path }, "Log ", el("code", {}, S.log_path)));
-  const found = Object.keys(S.detected).length, errs = S.log.filter(r => r.exit_code).length;
+    el("span", { title: S.log_path }, "Log ", el("code", {}, S.log_path)),
+    S.update ? el("strong", { style: "color:var(--warn)" }, S.update) : "");
+  const found = Object.keys(S.detected).length, errs = S.log.filter(failedRun).length;
   $("count-agents").textContent = found + "/" + agentsKnown().length;
   $("count-log").textContent = S.log.length || "";
   $("count-log").className = "count" + (errs ? " bad" : "");
-  renderAgents(); renderTiers(); renderLog();
+  renderAgents(); renderTiers(); renderLog(); renderRun(); renderMap();
 }
+
+/* running: polled every 2s, only this list (re-rendering other tabs would reset open forms) */
+/* activity of one worker (running: polled; finished: kept transcript) */
+const ICON = { tool: "›", ok: "✓", fail: "✗", err: "!", say: "“", think: "…", done: "■", start: "▶" };
+function actBox(id) { return el("div", { class: "act", id, role: "log", "aria-live": "polite" }, el("p", { class: "faint" }, "Đang tải…")); }
+async function loadAct(id, q) {
+  const box = $(id);
+  if (!box) return;
+  let lines;
+  try { lines = await api("/api/activity?" + q); } catch (x) { return; }
+  const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 24;
+  box.replaceChildren(...(lines.length ? lines.map(l => el("div", { class: "act-row k-" + l.kind },
+    el("span", { class: "when" }, l.ts), el("span", { class: "k", "aria-hidden": "true" }, ICON[l.kind] || "·"), el("span", {}, l.text)))
+    : [el("p", { class: "faint" }, "Chưa có hoạt động.")]));
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+let openRun = null, logView = null;
+function copyResume(r) {
+  const cmd = 'cd "' + r.cwd + '"; ' + r.resume;
+  navigator.clipboard.writeText(cmd).then(() => say("Đã chép lệnh, dán vào terminal: " + r.resume), () => say(cmd, true));
+}
+
+function renderRun() {
+  const R = S.running;
+  if (openRun && !R.some(r => r.pid === openRun)) openRun = null;
+  $("count-run").textContent = R.length || "";
+  $("count-run").className = "count" + (R.length ? " live" : "");
+  // the table re-renders every poll; the activity card stays in place so its scroll position survives
+  if (!$("run-table")) $("run").replaceChildren(el("div", { id: "run-table", class: "stack" }), el("div", { id: "run-act" }));
+  const act = $("run-act");
+  act.hidden = !openRun;
+  if (openRun && !act.firstChild) act.append(el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", {}, "Hoạt động"),
+    el("span", { class: "faint" }, "chỉ xem, cập nhật mỗi 2 giây")), actBox("act-run")));
+  if (!R.length) {
+    $("run-table").replaceChildren(el("div", { class: "card empty" }, el("h2", {}, "Không có worker nào đang chạy"),
+      el("p", { class: "sub", style: "margin-top:4px" }, "Mỗi lần gọi delegate.py hiện ở đây đến khi xong; kết quả sang tab Log.")));
+    return;
+  }
+  const now = Date.now() / 1000;
+  $("run-table").replaceChildren(el("div", { class: "card" },
+    el("div", { class: "card-head" }, el("h2", {}, "Đang chạy"), el("span", { class: "faint" }, R.length + " worker")),
+    el("div", { class: "table-wrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, ["Agent", "Model", "Role", "Việc", "Đã chạy", ""]
+        .map((h, i) => el("th", { class: i === 4 ? "num" : null }, h)))),
+      el("tbody", {}, R.map(r => el("tr", {},
+        el("td", {}, el("strong", {}, r.agent), r.attempt > 1 ? el("span", { class: "chip warn", style: "margin-left:6px" }, "lần " + r.attempt) : null),
+        el("td", { class: r.model ? "mono" : "faint" }, r.model || "mặc định"),
+        el("td", { class: r.role ? "" : "faint" }, r.role || "–"),
+        el("td", { title: r.task }, r.label ? el("strong", {}, r.label) : null, r.label ? el("br") : null,
+          r.review_of ? el("span", { class: "chip accent", style: "margin-right:6px" }, "review của " + r.review_of) : null, r.task),
+        el("td", { class: "num" }, dur(now - r.started)),
+        el("td", { class: "chips" }, r.write ? el("span", { class: "chip bad" }, "ghi file") : el("span", { class: "chip" }, "chỉ đọc"),
+          r.session ? el("span", { class: "chip", title: r.session }, "tiếp phiên") : null,
+          el("button", { class: "btn quiet", "aria-expanded": String(openRun === r.pid),
+            onclick: () => { openRun = openRun === r.pid ? null : r.pid; $("run-act").replaceChildren(); renderRun(); } }, openRun === r.pid ? "Ẩn" : "Xem")))))))));
+  if (openRun) loadAct("act-run", "pid=" + openRun);
+}
+async function poll() {
+  if (document.hidden || !S) return;
+  try {
+    const R = await api("/api/running"), before = S.running.map(r => r.pid);
+    S.running = R; renderRun();  // also refreshes the open activity box
+    // a worker finished: its line is now in the log
+    if (before.some(p => !R.some(r => r.pid === p))) {
+      const st = await api("/api/state");
+      for (const k of ["log", "cooling", "usage", "resumable", "health"]) S[k] = st[k];
+      $("count-log").textContent = S.log.length || ""; renderLog();
+    }
+    renderMap();
+  } catch (x) {}
+}
+setInterval(poll, 2000);
+
+/* map: Claude Code -> agents -> models as inline SVG. Node state precedence error > active > recent > healthy > idle
+   (as OmniRoute's edgeStyles). Rebuilt only when its data changes; countdowns tick in place. View only. */
+const NS = "http://www.w3.org/2000/svg";
+function sv(tag, attrs, ...kids) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== null && v !== undefined && v !== false) e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) e.append(k instanceof Node ? k : String(k));
+  return e;
+}
+const NW = 184, NH = 60, GAP = 36, ROW = 200, CHIP = 24;
+let mapView = null, mapBox = null, mapMoved = false, mapSig = "", mapSel = null, mapDragged = false;
+let modelsMode = "auto";
+try { modelsMode = localStorage.getItem("panel-models") || "auto"; } catch (e) {}
+const epoch = ts => ts ? new Date(ts).getTime() / 1000 : null;  // log ts is local time without a zone
+const clock = s => { s = Math.max(0, Math.round(s));
+  if (s >= 86400) return Math.floor(s / 86400) + " ngày " + Math.floor(s % 86400 / 3600) + " giờ";
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
+const hhmm = t => new Date(t * 1000).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+const ago = s => s < 60 ? "vừa xong" : s < 3600 ? Math.floor(s / 60) + " phút trước" : Math.floor(s / 3600) + " giờ trước";
+const cut = (t, n) => t.length > n ? t.slice(0, n - 1) + "…" : t;
+const STATE_LABEL = { active: "Đang chạy", recent: "Vừa xong", error: "Lỗi", healthy: "Sẵn sàng", idle: "Không có" };
+const STATE_CHIP = { active: "ok", recent: "warn", error: "bad", healthy: "", idle: "" };
+function coolOf(a) {  // the cooldown of this agent's models that ends last
+  let best = null;
+  for (const [k, c] of Object.entries(S.cooling || {})) {
+    const [ag, m] = k.split("|");
+    if (ag === a && c.until > Date.now() / 1000 && (!best || c.until > best.until)) best = { ...c, model: m || null };
+  }
+  return best;
+}
+function agentState(a) {
+  const now = Date.now() / 1000, d = S.detected[a], run = S.running.filter(r => r.agent === a), cool = coolOf(a);
+  if (cool) return { s: "error", text: (cool.reason === "lỗi liên tiếp" ? "lỗi liên tiếp" : "nguội") + ", còn ", until: cool.until, cool };
+  if (d && d.auth === "missing") return { s: "error", text: "chưa đăng nhập" };
+  if (run.length) return { s: "active", text: "đang chạy" + (run.length > 1 ? " ×" + run.length : "") + (run[0].label ? " · " + run[0].label : "") };
+  const last = S.log.filter(r => r.agent === a && r.exit_code === 0).pop(), t = last && epoch(last.ts);
+  if (t && now - t < 1800) return { s: "recent", text: "xong " + ago(now - t) };
+  if (d) return { s: "healthy", text: d.error ? "sẵn sàng (probe lỗi)" : d.auth === "ok" ? "sẵn sàng" : "sẵn sàng · login chưa rõ" };
+  return { s: "idle", text: "không có trên máy" };
+}
+function modelsOf(a) {
+  const set = new Set();
+  for (const r of S.running) if (r.agent === a) set.add(r.model || "mặc định");
+  for (const rows of Object.values(S.tiers || S.defaults)) for (const [ag, m] of rows) if (ag === a) set.add(m || "mặc định");
+  return [...set];
+}
+function fallbacks() {  // agent a failed, agent b took over: from failed[] of the last 24 h
+  const now = Date.now() / 1000, out = {};
+  for (const r of S.log) {
+    const t = epoch(r.ts);
+    if (!r.failed || !t || now - t > 86400) continue;
+    const chain = [...r.failed, { agent: r.agent }];
+    for (let i = 0; i + 1 < chain.length; i++) {
+      const a = chain[i].agent, b = chain[i + 1].agent;
+      if (a === b) continue;
+      const x = (out[a + ">" + b] = out[a + ">" + b] || { a, b, tips: [] });
+      x.tips.push((r.ts || "").slice(11, 16) + " " + a + " → " + b + ": " + (chain[i].kind ? chain[i].kind + ", " : "") + (chain[i].error || "").slice(0, 90));
+    }
+  }
+  return Object.values(out);
+}
+function applyView() {
+  const svg = $("topo-svg");
+  if (svg && mapView) svg.setAttribute("viewBox", [mapView.x, mapView.y, mapView.w, mapView.h].join(" "));
+}
+function fitView() {
+  if (!mapBox) return;
+  mapView = { x: mapBox.x - 40, y: mapBox.y - 30, w: mapBox.w + 80, h: mapBox.h + 60 }; mapMoved = false; applyView();
+}
+function zoom(f) {
+  if (!mapView) return;
+  const cx = mapView.x + mapView.w / 2, cy = mapView.y + mapView.h / 2;
+  mapView = { w: mapView.w * f, h: mapView.h * f, x: cx - mapView.w * f / 2, y: cy - mapView.h * f / 2 }; mapMoved = true; applyView();
+}
+function selectAgent(a) { if (mapDragged) return; mapSel = mapSel === a ? null : a; mapSig = ""; renderMap(); }
+function mapShell() {
+  const svg = sv("svg", { id: "topo-svg", role: "group", "aria-label": "Sơ đồ: Claude Code gọi các agent" });
+  const topo = el("div", { class: "topo", id: "topo" }, svg,
+    el("div", { class: "seg topo-models", role: "radiogroup", "aria-label": "Hiện model" }, el("span", { class: "lbl" }, "Model"),
+      [["on", "Hiện"], ["auto", "Tự động"], ["off", "Ẩn"]].map(([m, t]) => el("button", { role: "radio", "aria-checked": String(modelsMode === m),
+        title: m === "auto" ? "Chỉ model của agent đang chạy hoặc đang chọn" : null,
+        onclick: e => { modelsMode = m; try { localStorage.setItem("panel-models", m); } catch (x) {}
+          e.currentTarget.parentNode.querySelectorAll("[role=radio]").forEach(b => b.setAttribute("aria-checked", String(b === e.currentTarget)));
+          mapSig = ""; renderMap(); } }, t))),
+    el("div", { class: "topo-tools" },
+      el("button", { class: "icon-btn", "aria-label": "Phóng to", title: "Phóng to", onclick: () => zoom(0.8) }, icon("plus")),
+      el("button", { class: "icon-btn", "aria-label": "Thu nhỏ", title: "Thu nhỏ", onclick: () => zoom(1.25) }, icon("minus")),
+      el("button", { class: "icon-btn", "aria-label": "Vừa khung", title: "Vừa khung", onclick: fitView }, icon("fit"))));
+  // drag to pan; a drag that started on a node does not also select it
+  let drag = null;
+  topo.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || e.target.closest("button") || !mapView) return;
+    drag = { x: e.clientX, y: e.clientY, v: { ...mapView }, moved: false };
+  });
+  topo.addEventListener("pointermove", e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    if (!drag.moved) { drag.moved = true; topo.setPointerCapture(e.pointerId); topo.classList.add("dragging"); }
+    const k = Math.max(drag.v.w / topo.clientWidth, drag.v.h / topo.clientHeight);
+    mapView = { ...drag.v, x: drag.v.x - dx * k, y: drag.v.y - dy * k }; mapMoved = true; applyView();
+  });
+  const end = () => {
+    if (drag && drag.moved) { mapDragged = true; setTimeout(() => { mapDragged = false; }, 0); }
+    drag = null; topo.classList.remove("dragging");
+  };
+  topo.addEventListener("pointerup", end); topo.addEventListener("pointercancel", end);
+  new ResizeObserver(() => { if (!mapMoved) fitView(); }).observe(topo);
+  $("map").replaceChildren(el("div", { class: "map-wrap", id: "map-wrap" },
+    el("div", { class: "card" },
+      el("div", { class: "card-head" },
+        el("div", { class: "grow" }, el("h2", {}, "Sơ đồ worker"), el("p", { class: "sub", id: "map-sum" })),
+        el("div", { class: "legend" }, [["active", "Đang chạy"], ["recent", "Vừa xong"], ["error", "Lỗi / nguội"], ["fb", "Chuyển agent"]]
+          .map(([k, t]) => el("span", {}, el("i", { class: "l-" + k, "aria-hidden": "true" }), t)))),
+      topo),
+    el("div", { id: "map-side", hidden: true })));
+}
+function tick() {  // countdowns, every poll, without rebuilding the map
+  const now = Date.now() / 1000;
+  document.querySelectorAll("#map [data-until]").forEach(x => { x.textContent = clock(+x.dataset.until - now); });
+}
+function renderMap() {
+  if (!S || $("map").hidden) return;
+  if (!$("topo")) { mapShell(); mapSig = ""; }
+  const agents = agentsKnown(), states = Object.fromEntries(agents.map(a => [a, agentState(a)]));
+  const fb = fallbacks();
+  const nErr = agents.filter(a => states[a].s === "error").length;
+  $("count-map").textContent = nErr || ""; $("count-map").className = "count" + (nErr ? " bad" : "");
+  const sig = JSON.stringify([states, fb.map(x => x.a + x.b + x.tips.length), modelsMode, mapSel, S.running.map(r => r.agent + r.model), S.usage, S.resumable]);
+  if (sig === mapSig) return tick();
+  mapSig = sig;
+  $("map-sum").textContent = S.running.length + " đang chạy · " + nErr + " lỗi";
+  const W = agents.length * (NW + GAP) - GAP, ox = (W - NW) / 2;
+  const x0 = a => agents.indexOf(a) * (NW + GAP);
+  const show = a => modelsMode === "on" || (modelsMode === "auto" && (states[a].s === "active" || a === mapSel));
+  const edges = [], nodes = [], chips = [], arcs = [];
+  let bottom = ROW + NH;
+  for (const a of agents) {
+    const x = x0(a), st = states[a], cx = x + NW / 2;
+    edges.push(sv("path", { class: "e s-" + st.s, d: `M${W / 2} ${NH} C${W / 2} ${(NH + ROW) / 2} ${cx} ${(NH + ROW) / 2} ${cx} ${ROW}` }));
+    const sub = sv("text", { class: "s", x: x + 16, y: ROW + 44 }, cut(st.text, st.until ? 18 : 26),
+      st.until ? sv("tspan", { "data-until": st.until }, clock(st.until - Date.now() / 1000)) : null);
+    nodes.push(sv("g", { class: "n s-" + st.s + (a === mapSel ? " sel" : ""), tabindex: 0, role: "button", "data-agent": a,
+      "aria-label": a + ": " + STATE_LABEL[st.s] + ", " + st.text + (st.until ? clock(st.until - Date.now() / 1000) : ""),
+      "aria-pressed": String(a === mapSel),
+      onclick: () => selectAgent(a), onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectAgent(a); } } },
+      sv("title", {}, a + " · " + STATE_LABEL[st.s]),
+      sv("rect", { class: "ring", x: x - 4, y: ROW - 4, width: NW + 8, height: NH + 8, rx: 15 }),
+      sv("rect", { class: "box", x, y: ROW, width: NW, height: NH, rx: 12 }),
+      sv("text", { class: "t", x: x + 16, y: ROW + 25 }, cut(a, 18)),
+      sv("circle", { class: "dot-s", cx: x + NW - 18, cy: ROW + 20, r: 5 }), sub));
+    if (!show(a)) continue;
+    const ms = modelsOf(a), runM = S.running.filter(r => r.agent === a).map(r => r.model || "mặc định");
+    const list = ms.length > 6 ? [...ms.slice(0, 5), "+" + (ms.length - 5) + " model"] : ms;
+    if (list.length) chips.push(sv("line", { class: "stem", x1: cx, y1: ROW + NH, x2: cx, y2: ROW + NH + 14 }));
+    list.forEach((m, j) => {
+      const y = ROW + NH + 14 + j * CHIP, cool = (S.cooling || {})[a + "|" + (m === "mặc định" ? "" : m)];
+      const on = runM.includes(m), bad = cool && cool.until > Date.now() / 1000;
+      chips.push(sv("g", { class: "m" + (on ? " on" : bad ? " bad" : "") },
+        sv("title", {}, m + (on ? " · đang chạy" : bad ? " · nguội tới " + hhmm(cool.until) : "")),
+        sv("rect", { x: x + 14, y, width: NW - 28, height: 20, rx: 10 }),
+        sv("text", { x: cx, y: y + 14, "text-anchor": "middle" }, (on ? "▶ " : bad ? "✗ " : "") + cut(m, 22))));
+      bottom = Math.max(bottom, y + 20);
+    });
+  }
+  for (const f of fb) {  // above the agent row, from the agent that failed to the one that took over
+    if (!agents.includes(f.a) || !agents.includes(f.b)) continue;
+    const xa = x0(f.a) + NW * (x0(f.a) < x0(f.b) ? 0.75 : 0.25), xb = x0(f.b) + NW * (x0(f.a) < x0(f.b) ? 0.25 : 0.75);
+    const cy = Math.max(NH + 14, ROW - 36 - Math.abs(xb - xa) * 0.12), d = `M${xa} ${ROW} C${xa} ${cy} ${xb} ${cy} ${xb} ${ROW - 2}`;
+    arcs.push(sv("g", {}, sv("title", {}, f.tips.slice(-5).join("\n") + (f.tips.length > 5 ? "\n(" + f.tips.length + " lần trong 24 giờ)" : "")),
+      sv("path", { class: "fb", d, "marker-end": "url(#arr)" }), sv("path", { class: "fb-hit", d })));
+  }
+  const orch = sv("g", { class: "n orch" },
+    sv("rect", { class: "box", x: ox, y: 0, width: NW, height: NH, rx: 12 }),
+    sv("text", { class: "t", x: ox + 16, y: 25 }, "Claude Code"),
+    sv("text", { class: "s", x: ox + 16, y: 44 }, "orchestrator · " + S.running.length + " đang chạy"));
+  const focused = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.agent;
+  $("topo-svg").replaceChildren(
+    sv("defs", {}, sv("marker", { id: "arr", viewBox: "0 0 10 10", refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" },
+      sv("path", { class: "arr", d: "M0 0L10 5L0 10z" }))),
+    ...edges, ...arcs, orch, ...nodes, ...chips);
+  if (focused) { const n = document.querySelector('#topo-svg [data-agent="' + CSS.escape(focused) + '"]'); if (n) n.focus(); }
+  const box = { x: 0, y: 0, w: Math.max(W, NW), h: bottom };
+  const grew = !mapBox || box.w !== mapBox.w || box.h !== mapBox.h;
+  mapBox = box;
+  if (!mapView || (grew && !mapMoved)) fitView();
+  renderSide();
+}
+function renderSide() {
+  const side = $("map-side");
+  $("map-wrap").classList.toggle("has-side", !!mapSel);
+  side.hidden = !mapSel;
+  if (!mapSel) return side.replaceChildren();
+  const a = mapSel, st = agentState(a), d = S.detected[a], u = (S.usage || {})[a] || {};
+  const calls = S.log.filter(r => r.agent === a).slice(-5).reverse(), res = (S.resumable || []).filter(r => r.agent === a);
+  const kv = (k, ...v) => el("div", { class: "kv" }, el("span", { class: "faint" }, k), el("span", {}, ...v));
+  const use = x => x ? x.calls + " lần · " + short(x.input) + " in / " + short(x.output) + " out" : "–";
+  const login = d ? { ok: "đã đăng nhập", missing: "chưa đăng nhập", unknown: "không kiểm được (CLI không có lệnh)" }[(S.health || {})[a] || d.auth || "unknown"] : "–";
+  side.replaceChildren(el("div", { class: "card" },
+    el("div", { class: "card-head" }, el("h2", { class: "grow" }, a), el("span", { class: "chip " + STATE_CHIP[st.s] }, STATE_LABEL[st.s]),
+      el("button", { class: "icon-btn x", "aria-label": "Đóng", title: "Đóng", onclick: () => { mapSel = null; mapSig = ""; renderMap(); } }, icon("x"))),
+    el("div", { class: "side-body" },
+      st.cool ? el("div", { class: "note bad" }, (st.cool.reason === "lỗi liên tiếp" ? "Lỗi liên tiếp" : "Hết quota hoặc lỗi login")
+        + (st.cool.model ? " (" + st.cool.model + ")" : "") + ". Nguội tới " + hhmm(st.cool.until) + ", còn ",
+        el("span", { "data-until": st.cool.until }, clock(st.cool.until - Date.now() / 1000)),
+        st.cool.reason !== "lỗi liên tiếp" ? el("div", { class: "faint", style: "margin-top:4px" }, st.cool.reason) : null) : null,
+      d && d.auth === "missing" ? el("div", { class: "note bad" }, "Chưa đăng nhập. Chạy ", el("code", {}, S.login_cmd[a] || a + " login"),
+        " trong terminal rồi bấm Rà lại ở tab Agents.") : null,
+      kv("Trạng thái", st.text, st.until ? el("span", { "data-until": st.until }, clock(st.until - Date.now() / 1000)) : null),
+      kv("Đăng nhập", login),
+      kv("Model", modelsOf(a).join(", ") || "–"),
+      kv("Hôm nay", use(u.today)), kv("7 ngày", use(u.week)),
+      el("h3", {}, "5 lần gọi gần nhất"),
+      calls.length ? el("ul", { class: "calls" }, calls.map(r => el("li", {},
+        el("span", { class: "faint" }, (r.ts || "").slice(5, 16).replace("T", " ")),
+        el("span", { class: "lbl", title: r.error || "" }, r.label || "–"),
+        el("span", { class: "chip " + (r.exit_code === 0 ? "ok" : r.exit_code === 4 ? "warn" : "bad") }, r.exit_code === 0 ? "ok" : "exit " + r.exit_code))))
+        : el("p", { class: "faint" }, "Chưa gọi lần nào."),
+      res.length ? el("h3", {}, "Có thể tiếp tục") : null,
+      res.map(r => el("div", { class: "row" }, el("span", { class: "lbl grow", title: r.error || "" }, r.label || (r.ts || "").slice(5, 16).replace("T", " ")),
+        el("button", { class: "btn quiet", title: r.resume, onclick: () => copyResume(r) }, "Chép lệnh"))),
+      el("div", { class: "row", style: "margin-top:6px" },
+        el("button", { class: "btn ghost", onclick: () => showTab("agents") }, "Tab Agents"),
+        el("button", { class: "btn ghost", onclick: () => showTab("tiers") }, "Thứ tự ưu tiên")))));
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape" && mapSel && !$("map").hidden) { mapSel = null; mapSig = ""; renderMap(); } });
 
 /* agents */
 function agentRow(a) {
@@ -553,7 +1014,16 @@ function agentRow(a) {
   if (!d) return el("div", { class: "item" }, el("div", { class: "agent-row off" },
     el("span", { class: "dot off" }), el("span", { class: "name" }, a, tag), el("span", { class: "path" }, "không có trên máy"),
     el("span", { class: "efforts" }), el("span", { class: "row" }, del)));
-  const n = d.models.length, open = openModels.has(a);
+  const n = d.models.length, open = openModels.has(a), allow = S.allow[a] || [], openA = openAllow.has(a);
+  const allowBtn = el("button", { class: "btn quiet", "aria-expanded": String(openA), title: "Tool MCP agent được gọi không cần hỏi",
+    onclick: () => { openA ? openAllow.delete(a) : openAllow.add(a); renderAgents(); } }, allow.length + " tool tự duyệt", icon("chev"));
+  const allowBox = openA ? el("div", { class: "allow-box" },
+    el("label", { class: "sub", for: "allow-" + a }, "Mỗi dòng một tool dạng server/tool (vd context7/resolve-library-id). Chỉ nên thêm tool chỉ đọc."),
+    el("textarea", { id: "allow-" + a, rows: 3, spellcheck: "false", class: "mono" }, allow.join("\n")),
+    el("div", { class: "row" }, el("button", { class: "btn", onclick: e => busy(e.currentTarget, async () => {
+      const lines = $("allow-" + a).value.split("\n").map(x => x.trim()).filter(Boolean);
+      load(await api("/api/allow", { agent: a, allow: lines }), true); say("Đã lưu quyền cho " + a + ".");
+    }) }, "Lưu"))) : null;
   const toggle = n ? el("button", { class: "btn quiet", "aria-expanded": String(open), onclick: () => {
     open ? openModels.delete(a) : openModels.add(a); renderAgents();
   } }, n + " model", icon("chev")) : el("span", { class: "chip warn" }, "0 model");
@@ -564,8 +1034,9 @@ function agentRow(a) {
       el("span", { class: "path mono", title: d.bin }, d.bin),
       el("span", { class: "chips efforts", title: d.efforts ? "Effort" : "Không rà được effort, dùng mặc định" },
         effortsFor(a).map(x => el("span", { class: "chip" + (d.efforts ? "" : " guess") }, x))),
-      el("span", { class: "row", style: "flex-wrap:nowrap; gap:2px" }, toggle, del)),
-    open || d.error || (d.ping && d.ping !== "ok") ? el("div", { class: "agent-extra" },
+      el("span", { class: "row", style: "flex-wrap:nowrap; gap:2px" }, allowBtn, toggle, del)),
+    open || openA || d.error || (d.ping && d.ping !== "ok") ? el("div", { class: "agent-extra" },
+      allowBox,
       d.error ? el("div", { class: "note bad" }, d.error) : null,
       d.ping && d.ping !== "ok" ? el("div", { class: "note bad" }, "ping: " + d.ping) : null,
       open ? el("div", { class: "chips models" }, d.models.map(m => el("span", { class: "chip mono" }, m))) : null) : null);
@@ -679,8 +1150,11 @@ function tok(t) {
   if (t.credits !== undefined) return t.credits + " credits";
   return short(t.input || 0) + " / " + short(t.output || 0);
 }
+let logFilter = "";
 function renderLog() {
-  const L = S.log;
+  const labels = [...new Set(S.log.map(r => r.label).filter(Boolean))];
+  if (!labels.includes(logFilter)) logFilter = "";
+  const L = logFilter ? S.log.filter(r => r.label === logFilter) : S.log;
   if (!L.length) {
     $("log").replaceChildren(el("div", { class: "card empty" }, el("h2", {}, "Chưa có lần gọi nào"),
       el("p", { class: "sub", style: "margin-top:4px" }, "delegate.py ghi mỗi lần gọi vào ", el("code", {}, ".handoff/log.jsonl"), ".")));
@@ -688,7 +1162,7 @@ function renderLog() {
   }
   let tin = 0, tout = 0, secs = 0, credits = 0;
   for (const r of L) { const t = r.tokens || {}; tin += t.input || 0; tout += t.output || 0; credits += t.credits || 0; secs += r.seconds || 0; }
-  const errs = L.filter(r => r.exit_code).length;
+  const errs = L.filter(failedRun).length;
   const stat = (v, label, cls) => el("div", { class: "stat" + (cls ? " " + cls : "") }, el("b", {}, v), el("span", {}, label));
   const stats = el("div", { class: "stats" },
     stat(fmt(L.length), "lần gọi"),
@@ -702,7 +1176,7 @@ function renderLog() {
     const g = {};
     for (const r of L) {
       const k = key(r), x = (g[k] = g[k] || { n: 0, err: 0, s: 0, t: 0, cr: 0 });
-      x.n++; if (r.exit_code) x.err++; x.s += r.seconds || 0;
+      x.n++; if (failedRun(r)) x.err++; x.s += r.seconds || 0;
       const t = r.tokens || {}; x.t += (t.input || 0) + (t.output || 0); x.cr += t.credits || 0;
     }
     return Object.entries(g).sort((a, b) => b[1].n - a[1].n);
@@ -723,30 +1197,51 @@ function renderLog() {
   const recent = L.slice(-50).reverse().flatMap(r => {
     const row = el("tr", {},
       el("td", { class: "when", title: r.ts || "" }, (r.ts || "").replace("T", " ").slice(0, 16)),
-      el("td", {}, el("strong", {}, r.agent), r.tries > 1 ? el("span", { class: "chip warn", style: "margin-left:6px" }, "lần " + r.tries) : null),
+      el("td", { class: r.label ? "" : "faint" }, r.label || "–",
+        r.review_of ? el("span", { class: "chip accent", style: "margin-left:6px" }, "review của " + r.review_of) : null),
+      el("td", {}, el("strong", {}, r.agent), r.tries > 1 ? el("span", { class: "chip warn", style: "margin-left:6px",
+        title: (r.failed || []).map(f => f.agent + " " + (f.model || "") + ": " + f.error).join("\n") }, "lần " + r.tries) : null),
       el("td", { class: r.model ? "mono" : "faint" }, r.model || "mặc định"),
       el("td", { class: r.effort ? "" : "faint" }, r.effort || "–"),
       el("td", { class: r.role ? "" : "faint" }, r.role || "–"),
       el("td", { class: "num" }, r.seconds),
       el("td", { class: "num" }, tok(r.tokens)),
-      el("td", {}, r.exit_code ? el("span", { class: "chip bad" }, "exit " + r.exit_code) : el("span", { class: "chip ok" }, "ok")));
-    return r.error ? [row, el("tr", { class: "err-detail" }, el("td", { colspan: 8 }, r.error))] : [row];
+      el("td", { class: "chips" }, failedRun(r) ? el("span", { class: "chip bad" }, "exit " + r.exit_code) : r.exit_code ? null : el("span", { class: "chip ok" }, "ok"),
+        r.gate ? el("span", { class: "chip " + (r.gate === "pass" ? "ok" : "bad") }, "gate " + r.gate) : null,
+        r.needs ? el("span", { class: "chip warn", title: r.needs.join("\n") }, "chờ duyệt / hỏi lại") : null,
+        r.session && (S.resumable || []).some(x => x.session === r.session) ? el("span", { class: "chip warn", title: "Agent đã hết nguội: chép lệnh Mở phiên để làm tiếp" }, "có thể tiếp tục") : null,
+        r.transcript ? el("button", { class: "btn quiet", onclick: () => { logView = r; renderLog(); scrollTo(0, 0); } }, "Xem") : null,
+        r.resume ? el("button", { class: "btn quiet", title: "Chép lệnh mở lại phiên này trong CLI gốc. Mở lại là tiếp tục cuộc trò chuyện: gõ gì worker sẽ làm tiếp.",
+          onclick: () => copyResume(r) }, "Mở phiên") : null));
+    return r.error ? [row, el("tr", { class: "err-detail" }, el("td", { colspan: 9 }, r.error))] : [row];
   });
-  $("log").replaceChildren(stats,
+  const filter = labels.length ? el("label", { class: "sub" }, "Lọc theo việc ",
+    el("select", { onchange: e => { logFilter = e.target.value; renderLog(); } },
+      el("option", { value: "" }, "Tất cả"), labels.map(l => el("option", { value: l, selected: l === logFilter }, l)))) : null;
+  const view = logView ? el("div", { class: "card" },
+    el("div", { class: "card-head" }, el("h2", {}, "Phiên " + logView.agent + (logView.label ? " · " + logView.label : "")),
+      el("span", { class: "faint grow" }, (logView.ts || "").replace("T", " ")),
+      logView.resume ? el("button", { class: "btn quiet", onclick: () => copyResume(logView) }, "Mở phiên") : null,
+      el("button", { class: "icon-btn x", "aria-label": "Đóng", title: "Đóng", onclick: () => { logView = null; renderLog(); } }, icon("x"))),
+    actBox("act-log")) : null;
+  $("log").replaceChildren(view || "", filter || "", stats,
     el("div", { class: "two" }, table("Theo agent / model", groupBy(r => r.agent + " · " + (r.model || "mặc định"))),
       table("Theo role", groupBy(r => r.role || "(không role)"))),
     el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", {}, "Gần nhất"), el("span", { class: "faint" }, Math.min(50, L.length) + " lần")),
       el("div", { class: "table-wrap" }, el("table", {},
-        el("thead", {}, el("tr", {}, ["Lúc", "Agent", "Model", "Effort", "Role", "Giây", "Input / output", ""]
-          .map((h, i) => el("th", { class: i === 5 || i === 6 ? "num" : null }, h)))),
+        el("thead", {}, el("tr", {}, ["Lúc", "Việc", "Agent", "Model", "Effort", "Role", "Giây", "Input / output", ""]
+          .map((h, i) => el("th", { class: i === 6 || i === 7 ? "num" : null }, h)))),
         el("tbody", {}, recent)))));
+  if (logView) loadAct("act-log", "file=" + encodeURIComponent(logView.transcript));
 }
 
 /* tabs: remembered in the URL hash (the token stays in the query string) */
 function showTab(id) {
-  if (!["agents", "tiers", "log"].includes(id)) id = "agents";
+  const tabs = ["map", "run", "agents", "tiers", "log"];
+  if (!tabs.includes(id)) id = "map";
   document.querySelectorAll("[data-tab]").forEach(x => x.setAttribute("aria-selected", String(x.dataset.tab === id)));
-  for (const s of ["agents", "tiers", "log"]) $(s).hidden = s !== id;
+  for (const s of tabs) $(s).hidden = s !== id;
+  if (id === "map") { mapSig = ""; renderMap(); }
   history.replaceState(null, "", location.search + "#" + id);
 }
 document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));

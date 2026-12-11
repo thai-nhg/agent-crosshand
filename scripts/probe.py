@@ -2,7 +2,7 @@
 
 Usage: uv run <path>/probe.py [--ping]
 Step 1 looks for each known CLI (and each custom agent) on PATH; step 2 asks each one found for its models
-(a local command or cache file). The result goes to "detected" in ~/.ai-orchestration/agents.json;
+(a local command or cache file). The result goes to "detected" in ~/.agent-crosshand/agents.json;
 "custom" and "tiers" (your edits from panel.py) are kept.
 --ping also sends "Reply OK" to each agent to check it is logged in (uses a little quota).
 """
@@ -50,6 +50,19 @@ def copilot_models(text: str) -> list[str]:
     return out
 
 
+# login checks that make no AI call (from each CLI's --help, 2026-12-11); copilot has none, so its login is "unknown".
+# Only the exit code is kept: the output names the account.
+AUTH_CMD = {"codex": ["codex", "login", "status"], "kiro": ["kiro-cli", "whoami"], "agy": ["agy", "login", "--status"]}
+LOGIN_CMD = {"codex": "codex login", "kiro": "kiro-cli login", "agy": "agy login", "copilot": "copilot login"}
+
+
+def auth_status(agent: str) -> str:
+    if agent not in AUTH_CMD:
+        return "unknown"
+    rc = delegate.run(AUTH_CMD[agent], 30).returncode
+    return "ok" if rc == 0 else "unknown" if rc in (124, 127) else "missing"
+
+
 def first_words(text: str) -> list[str]:
     return [line.split()[0] for line in text.splitlines() if line.strip()]
 
@@ -87,6 +100,7 @@ def probe(ping: bool = False) -> dict:
             entry["models"], entry["efforts"] = list_models(agent, cfg)
         except Exception as e:  # one broken CLI must not stop the probe
             entry["error"] = str(e)[:300]
+        entry["auth"], entry["auth_checked"] = auth_status(agent), entry["probed_at"]
         if ping:
             res = delegate.call(agent, "Reply with exactly: OK", SimpleNamespace(
                 write=False, session=None, timeout=180), None)
@@ -104,7 +118,8 @@ def main() -> int:
     for agent, e in cfg["detected"].items():
         extra = f"  ERROR: {e['error']}" if e["error"] else ""
         ping = f"  ping: {e['ping']}" if "ping" in e else ""
-        print(f"  {agent:10} {len(e['models'])} models{extra}{ping}")
+        login = f"  NOT LOGGED IN: run {LOGIN_CMD.get(agent, agent + ' login')}" if e.get("auth") == "missing" else ""
+        print(f"  {agent:10} {len(e['models'])} models{extra}{ping}{login}")
     missing = [a for a in delegate.BUILTIN if a not in cfg["detected"]]
     if missing:
         print(f"  not found: {', '.join(missing)}")

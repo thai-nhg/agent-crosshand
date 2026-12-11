@@ -1,6 +1,6 @@
 # Sources
 
-This AI orchestration kit was synthesized from:
+This agent-crosshand kit was synthesized from:
 
 - Claude Code subagent format
 - Claude Code skills format

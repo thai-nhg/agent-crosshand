@@ -1,5 +1,5 @@
 ---
-description: AI Orchestration kit - text summary of agents, tier lists and recent calls
+description: agent-crosshand - text summary of agents, cooldowns, tier lists, recent calls and resumable sessions
 allowed-tools: Bash(uv run .claude/panel.py --overview), PowerShell(uv run .claude/panel.py --overview)
 ---
 
