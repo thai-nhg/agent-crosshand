@@ -1,6 +1,6 @@
 [project]
 name = "agent-crosshand"
-version = "0.2.0"
+version = "1.0.0"
 description = "Claude Code orchestrates headless agent CLIs (codex, agy, kiro, copilot) as workers"
 readme = "README.md"
 license = "MIT"
