@@ -1,11 +1,12 @@
 # <img src="https://raw.githubusercontent.com/thai-nhg/agent-crosshand/main/assets/logo.svg" width="32" height="32" alt=""> agent-crosshand
 
 <p align="center">
-  <a href="https://pypi.org/project/agent-crosshand/"><img src="https://img.shields.io/pypi/v/agent-crosshand" alt="PyPI"></a>
-  <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+">
-  <a href="https://github.com/thai-nhg/agent-crosshand/actions/workflows/ci.yml"><img src="https://github.com/thai-nhg/agent-crosshand/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/dependencies-none-brightgreen" alt="No dependencies">
-  <a href="https://github.com/thai-nhg/agent-crosshand/blob/main/LICENSE"><img src="https://img.shields.io/github/license/thai-nhg/agent-crosshand" alt="License: MIT"></a>
+  <a href="https://pypi.org/project/agent-crosshand/"><img src="https://img.shields.io/pypi/v/agent-crosshand" alt="PyPI version"></a>
+  <a href="https://pypi.org/project/agent-crosshand/"><img src="https://img.shields.io/pypi/dm/agent-crosshand" alt="PyPI downloads"></a>
+  <a href="https://github.com/thai-nhg/agent-crosshand"><img src="https://img.shields.io/github/stars/thai-nhg/agent-crosshand" alt="GitHub stars"></a>
+  <br>
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/uv-required-DE5FE9?logo=uv&logoColor=white" alt="uv required">
 </p>
 
 A kit that lets your main coding agent (Claude Code, Codex, Antigravity, …) hand work to other agent CLIs running headless: Codex, Antigravity `agy`, Kiro, Copilot, or any CLI you add. Shared context lives in the project's files, not in a chat session.
