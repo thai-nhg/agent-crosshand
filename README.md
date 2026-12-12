@@ -1,131 +1,168 @@
-# agent-crosshand
+# <img src="https://raw.githubusercontent.com/thai-nhg/agent-crosshand/main/assets/logo.svg" width="32" height="32" alt=""> agent-crosshand
 
-Kit để Claude Code điều phối các agent CLI khác (Antigravity `agy`, Codex, Kiro, Copilot) như worker chạy headless. Ngữ cảnh dùng chung nằm trong file của dự án, không phải trong phiên chat.
+<p align="center">
+  <a href="https://pypi.org/project/agent-crosshand/"><img src="https://img.shields.io/pypi/v/agent-crosshand" alt="PyPI"></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+">
+  <a href="https://github.com/thai-nhg/agent-crosshand/actions/workflows/ci.yml"><img src="https://github.com/thai-nhg/agent-crosshand/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/dependencies-none-brightgreen" alt="No dependencies">
+  <a href="https://github.com/thai-nhg/agent-crosshand/blob/main/LICENSE"><img src="https://img.shields.io/github/license/thai-nhg/agent-crosshand" alt="License: MIT"></a>
+</p>
 
-## Cấu trúc
+A kit that lets your main coding agent (Claude Code, Codex, Antigravity, …) hand work to other agent CLIs running headless: Codex, Antigravity `agy`, Kiro, Copilot, or any CLI you add. Shared context lives in the project's files, not in a chat session.
+
+<p align="center">
+  <b>English</b> · <a href="https://github.com/thai-nhg/agent-crosshand/blob/main/README.vi.md">Tiếng Việt</a>
+</p>
+
+<p align="center">
+  <a href="#demo">Demo</a> · <a href="#layout">Layout</a> · <a href="#quick-start-let-your-agent-set-it-up">Quick start</a> · <a href="#install-with-uv-global-recommended">Install with uv</a> · <a href="#manual-install-clone">Manual install</a> · <a href="#usage">Usage</a> · <a href="#automatic-agent-choice-auto-and-the-panel">auto and the panel</a> · <a href="#requirements">Requirements</a> · <a href="#license">License</a>
+</p>
+
+## Demo
+
+One `auto --role reviewer` call: codex is out of quota, so the call moves on to agy; `--overview` then prints that state in the terminal.
+
+![Terminal: delegate.py moves from codex to agy, then panel.py --overview](https://raw.githubusercontent.com/thai-nhg/agent-crosshand/main/assets/demo-terminal.gif)
+
+The panel (`/ach-panel`) reads the same log: codex cooling down with a countdown, a dashed codex → agy line, agy just finished the `auth-review` call, and the Log tab.
+
+![Panel: worker map, codex and agy details, Log tab](https://raw.githubusercontent.com/thai-nhg/agent-crosshand/main/assets/demo-panel.gif)
+
+## Layout
 
 ```text
-SETUP.md                Các bước setup để agent tự làm theo
-scripts/delegate.py     Chạy một agent CLI, chỉ in câu trả lời (chỉ đọc, trừ khi --write)
-scripts/probe.py        Rà máy: tìm agent CLI và danh sách model (không gọi AI)
-scripts/panel.py        Trang localhost: xem agent/model, sửa thứ tự ưu tiên, xem log
-scripts/install.py      Cài kit vào một dự án khác
-agent_crosshand/        Lệnh `agent-crosshand` khi cài bằng `uv tool install` (install, upgrade, version)
-pyproject.toml          Đóng gói cho uv (không có dependency)
-templates/              AGENTS.md, STATE.md mẫu và lệnh /ach-overview, /ach-panel, /ach-probe cho Claude Code (commands/)
-.agents/skills/ach/     Skill ach cho Codex ($ach) và agy (/ach)
-crosshand/       Hướng dẫn agent và workflow (core, back-end, front-end, database)
-tests/                  Test cho delegate.py và install.py (không gọi worker thật)
+SETUP.md                Setup steps for an agent to follow
+scripts/delegate.py     Runs one agent CLI and prints only its answer (read-only unless --write)
+scripts/probe.py        Scans the machine for agent CLIs and their models (no AI call)
+scripts/panel.py        Localhost page: agents/models, priority order, log
+scripts/install.py      Installs the kit into another project
+agent_crosshand/        The `agent-crosshand` command when installed with `uv tool install` (install, upgrade, version)
+pyproject.toml          Packaging for uv (no dependencies)
+templates/              AGENTS.md and STATE.md templates, and the /ach-overview, /ach-panel, /ach-probe commands for Claude Code (commands/)
+.agents/skills/ach/     The ach skill for Codex ($ach) and agy (/ach)
+crosshand/              Agent and workflow instructions (core, back-end, front-end, database)
+assets/                 Logo and demo images used in the README
+tests/                  Tests for delegate.py and install.py (no real worker calls)
 ```
 
-## Bắt đầu nhanh (để agent tự setup)
+## Quick start (let your agent set it up)
 
-1. Clone kit về: `git clone https://github.com/thai-nhg/agent-crosshand.git`
-2. Mở agent của bạn (Claude Code, Codex, ...) trong thư mục kit vừa clone.
-3. Nói với agent: **"Setup kit này cho dự án `<đường-dẫn-dự-án>`"**.
+1. Clone the kit: `git clone https://github.com/thai-nhg/agent-crosshand.git`
+2. Open your agent (Claude Code, Codex, ...) in the cloned folder.
+3. Tell it: **"Set up this kit for the project `<project-path>`"**.
 
-Agent đọc `AGENTS.md` và được trỏ sang `SETUP.md`. Sau đó nó tự kiểm tra các CLI, cài kit vào dự án, thêm rule cho phép, điền mục Project trong `AGENTS.md` và chạy thử từng worker. Repo không chứa sẵn `.claude/` hay `.handoff/`; các thư mục này được tạo trong dự án lúc cài.
+The agent reads `AGENTS.md`, which points it to `SETUP.md`. It then checks the CLIs, installs the kit into the project, adds the allow rules, fills in the Project section of `AGENTS.md` and tries each worker. The repo ships no `.claude/` or `.handoff/`; those folders are created in the project at install time.
 
-## Cài bằng uv (global, khuyên dùng)
+## Install with uv (global, recommended)
 
-```powershell
-uv tool install agent-crosshand               # từ PyPI; bản mới nhất trên GitHub: uv tool install git+https://github.com/thai-nhg/agent-crosshand
-agent-crosshand install <đường-dẫn-dự-án>     # bỏ đường dẫn = thư mục hiện tại
+```bash
+uv tool install agent-crosshand
 ```
-Chạy một lần không cài: `uvx agent-crosshand install <đường-dẫn-dự-án>`.
 
-- `agent-crosshand` có trên PATH ở mọi thư mục; không cần clone. `agent-crosshand version` in phiên bản và commit.
-- Cập nhật: `agent-crosshand upgrade [dự-án]` (= `uv tool upgrade agent-crosshand` rồi cài lại vào dự án). Trên Windows lệnh thoát ngay và việc nâng cấp chạy tiếp sau đó, vì Windows khoá file `agent-crosshand.exe` đang chạy.
-- Tự chép lại: mỗi lần cài ghi `.claude/crosshand-version.json`. Khi `delegate.py` hoặc panel chạy trong dự án và thấy bản `agent-crosshand` trên máy khác bản đã chép (kiểm tối đa 1 lần/giờ), nó tự chạy `agent-crosshand install <dự-án> --quiet` và in một dòng `[kit] .claude/ cập nhật …`. Lần chạy đó vẫn dùng code cũ, lần sau dùng code mới. Dự án cài từ clone thì không tự chép.
-- Báo bản mới: `/ach-overview` và chân trang panel in một dòng khi có bản mới hơn bản đã chép: cài từ git/clone thì so commit với GitHub (`git ls-remote`), cài từ PyPI thì so version với PyPI. Kết quả lưu 1 ngày trong `~/.agent-crosshand/update.json`; mất mạng thì im lặng.
-- Phát hành (người bảo trì): tăng `version` trong `pyproject.toml`, commit, rồi `git tag vX.Y.Z && git push origin vX.Y.Z`. Workflow `.github/workflows/release.yml` chạy test, build, thử cài, đăng PyPI (Trusted Publishing, không lưu token) và tạo GitHub Release. Tag phải khớp version, PyPI không cho đăng lại cùng một version.
+Then install the kit into a project, from the project's root folder:
 
-## Cài thủ công (clone)
+```bash
+agent-crosshand install    # from another folder: agent-crosshand install <project-path>
+```
 
-1. Clone kit về một chỗ cố định (một lần cho mọi dự án):
+To run it once without installing, from the project's root folder:
+
+```bash
+uvx agent-crosshand install
+```
+
+- `agent-crosshand` is on PATH in every folder; no clone needed. `agent-crosshand version` prints the version and commit.
+- Update, from the project's root folder: `agent-crosshand upgrade` (= `uv tool upgrade agent-crosshand`, then reinstall into the project). On Windows the command exits right away and the upgrade carries on after it, because Windows locks the running `agent-crosshand.exe`.
+- Self-refresh: every install writes `.claude/crosshand-version.json`. When `delegate.py` or the panel runs in the project and finds that the `agent-crosshand` on the machine differs from the copied one (checked at most once an hour), it runs `agent-crosshand install <project> --quiet` and prints one `[kit] .claude/ …` line. That run still uses the old code; the next one uses the new code. Projects installed from a clone do not self-refresh.
+- Update notice: `/ach-overview` and the panel footer print one line when a newer version than the copied one exists: installs from git/clone compare the commit with GitHub (`git ls-remote`), installs from PyPI compare the version with PyPI. The result is cached for a day in `~/.agent-crosshand/update.json`; offline, it stays silent.
+- Release (maintainers): bump `version` in `pyproject.toml`, commit, then `git tag vX.Y.Z && git push origin vX.Y.Z`. The `.github/workflows/release.yml` workflow runs the tests, builds, test-installs, publishes to PyPI (Trusted Publishing, no stored token) and creates a GitHub Release. The tag must match the version; PyPI does not accept the same version twice.
+
+## Manual install (clone)
+
+1. Clone the kit to a fixed place (once for all projects):
 
    ```powershell
    git clone https://github.com/thai-nhg/agent-crosshand.git D:\agent-crosshand
    ```
 
-2. Cài vào dự án:
+2. Install it into a project, from the project's root folder:
 
    ```powershell
-   uv run D:\agent-crosshand\scripts\install.py <đường-dẫn-dự-án>
+   uv run D:\agent-crosshand\scripts\install.py .    # from another folder: replace . with <project-path>
    ```
 
-3. Thêm rule được in ra vào `<dự-án>/.claude/settings.json` (xem bên dưới).
+3. Claude Code only: add the printed rule to `.claude/settings.json` in the project (see below).
 
-Cập nhật kit: `git -C D:\agent-crosshand pull` rồi chạy lại lệnh ở bước 2. Lệnh này chạy lại nhiều lần cũng an toàn: `delegate.py` và các file vai trò được ghi đè bằng bản mới, còn `AGENTS.md`, `CLAUDE.md` và `STATE.md` của dự án thì giữ nguyên.
+Update the kit: `git -C D:\agent-crosshand pull`, then run step 2 again. Re-running is safe: `delegate.py` and the role files are overwritten with the new version, while the project's `AGENTS.md`, `CLAUDE.md` and `STATE.md` are kept.
 
-Lệnh cài: copy `delegate.py` và `crosshand/` vào `<dự-án>/.claude/`, tạo `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`) và `.handoff/STATE.md` nếu chưa có (nếu đã có `AGENTS.md` thì chỉ nối mục Dispatch), và thêm `.handoff/` vào `.gitignore` của dự án. Nó không sửa `settings.json`; hãy tự thêm rule được in ra:
+What install does: copies `delegate.py` and `crosshand/` into `<project>/.claude/`, creates `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`) and `.handoff/STATE.md` if missing (if `AGENTS.md` exists, it only appends the Dispatch section), and adds `.handoff/` to the project's `.gitignore`. It does not touch `settings.json`; in Claude Code, add the printed rule yourself:
 
 ```json
 "Bash(uv run .claude/delegate.py:*)"
 ```
 
-## Dùng
+## Usage
 
-Trong Claude Code (từ gốc dự án), Claude gọi qua Bash:
+Your main agent calls it from the project's root folder, through its shell:
 
 ```bash
-uv run .claude/delegate.py auto "Review các thay đổi" --role reviewer --diff
-uv run .claude/delegate.py kiro "Đọc src/app.py và tóm tắt trong 3 dòng"
-uv run .claude/delegate.py agy "Review file src/auth.py" --model claude-sonnet-4-6
-uv run .claude/delegate.py codex "Review git diff hiện tại" --write
-uv run .claude/delegate.py codex "Review các thay đổi" --role reviewer --diff --json
-uv run .claude/delegate.py codex "Giải thích thêm phát hiện số 2" --session <id>
+uv run .claude/delegate.py auto "Review the changes" --role reviewer --diff
+uv run .claude/delegate.py kiro "Read src/app.py and summarize it in 3 lines"
+uv run .claude/delegate.py agy "Review src/auth.py" --model claude-sonnet-4-6
+uv run .claude/delegate.py codex "Review the current git diff" --write
+uv run .claude/delegate.py codex "Review the changes" --role reviewer --diff --json
+uv run .claude/delegate.py codex "Explain finding 2 in more detail" --session <id>
 ```
 
-- Câu trả lời kết thúc bằng dòng `session: <id>`. Truyền lại bằng `--session <id>` để hỏi tiếp trong cùng phiên, worker không phải đọc lại dự án (brief khi đó bỏ câu "đọc AGENTS.md"). Luôn truyền id cụ thể, vì "phiên gần nhất" có thể là của lượt chạy song song khác. Review độc lập mới thì nên mở phiên mới.
-- `--model <id>` và `--effort <mức>` áp dụng cho cả 4 worker; effort được kiểm theo danh sách probe rà được (codex có thêm `max`, `ultra`), không rà được thì dùng low/medium/high/xhigh. Không truyền thì mỗi CLI dùng cấu hình riêng. Copilot với model `auto` không nhận `--effort`, nên dùng kèm `--model`.
-- `--json`: in `{agent, model, seconds, exit_code, session, tokens, answer, error}`. `tokens` là `{input, cached, output}` (input đã gồm phần cached); riêng kiro chỉ báo `{credits}`. Dù có `--json` hay không, mỗi lần gọi đều ghi một dòng (không kèm brief) vào `.handoff/log.jsonl`.
-- `--diff`: nối danh sách file thay đổi (`git diff HEAD` cùng file chưa track) vào brief. File trông giống secret (`.env*`, `*.pem`, `*.key`, JSON có `private_key`…) bị bỏ ra và script in cảnh báo.
-- `--timeout <giây>`: mặc định 900.
-- `--label <tên việc>`: gắn tên ngắn cho lần gọi; hiện trong tab Log (lọc được) và tab Đang chạy. Được ghi vào log, nên đừng để thông tin bí mật.
-- `--dry-run`: in thứ tự agent mà lệnh sẽ thử (kể cả `auto`), không gọi AI, không ghi log.
-- `auto` tự đẩy xuống cuối danh sách agent vừa lỗi quota/login, tới giờ reset mà thông báo lỗi nêu (vd "try again at 1:20 PM", "in 3h 20m", tối đa 7 ngày); lỗi không nêu giờ thì 30 phút (đổi bằng biến `CROSSHAND_COOLDOWN`, đơn vị phút; `0` = tắt). Khi agent đó chạy thành công lại thì thôi.
-- Lỗi giữa chừng: quota, login, thiếu CLI, timeout chuyển sang agent kế; lỗi tạm (5xx, overloaded, trả lời rỗng, exit khác 0 không kèm thông báo) thử lại cùng agent một lần trước (trừ khi nó đã sửa file); lỗi khác thì dừng (exit 1). Brief cho agent kế có thêm đoạn "Agent X dừng giữa chừng…": việc nó đã làm (từ nhật ký hoạt động) và các file nó đã sửa. Với `--write`, `--on-fail keep` (mặc định) để agent kế làm tiếp trên file dở, `--on-fail revert` trả các file đó về như lúc bắt đầu lần thử.
-- `--fallback`: agent gọi đích danh (vd `codex`) gặp các lỗi trên thì đi tiếp theo danh sách tier của role (mặc định standard). Có `--session` thì phiên đó chỉ dùng cho agent đầu; agent sau mở phiên mới.
-- Exit 5: mọi agent đã thử đều hết quota/lỗi login/thiếu CLI/lỗi tạm. Câu trả lời liệt kê từng agent, lý do và giờ hết nguội; orchestrator tự làm task đó.
-- `--gate`: sau khi worker trả lời, chạy lệnh kiểm tra ghi trong `.claude/gate.txt` (một dòng, vd `npm test`; dòng bắt đầu bằng `#` bị bỏ qua). Lỗi thì in 20 dòng cuối và trả exit 3. Lệnh lấy từ file, không từ tham số, để rule cho phép `delegate.py` không thành đường chạy lệnh tuỳ ý.
-- `--review [agent]` (đi cùng `--write`): sau khi ghi xong, một agent khác (mặc định `auto`, bỏ qua agent vừa ghi) review diff ở chế độ chỉ đọc với role reviewer; kết quả in sau dòng `--- review (<agent>) ---`.
-- Skill, plugin, MCP: worker vẫn nạp cấu hình global của nó và tự quyết khi nào dùng. Tool cần duyệt mà chế độ headless không hỏi được thì worker dừng, câu trả lời kết thúc bằng `needs: allow <server>/<tool>` (hoặc `needs: answer <câu hỏi>` khi cần hỏi lại), kèm `session: <id>`, exit code 4. Duyệt xong thì gọi tiếp: `delegate.py <agent> "Đã duyệt, làm tiếp" --session <id> --allow <server>/<tool>`. Tool luôn cho phép thì thêm ở panel, tab Agents, nút "tool tự duyệt" (lưu trong `agents.json`, mục `allow`). Đã chạy thật trên agy và kiro; codex chưa thử được (hết quota); copilot `-p` trên máy thử không thấy tool của MCP user nên chưa có gì để duyệt.
-- `--write` giữ khóa `.handoff/write.lock` trong lúc chạy; nếu worker khác đang ghi thì báo lỗi (exit 2). Khóa còn sót sau khi bị kill thì xóa tay.
-- Brief luôn được nối thêm yêu cầu: mỗi phát hiện ghi `file:line`, cách đã kiểm chứng và độ chắc chắn; hành vi framework thì đọc tài liệu/mã nguồn local trước. Orchestrator vẫn phải tự kiểm lại phát hiện trước khi sửa.
+- The answer ends with a `session: <id>` line. Pass it back with `--session <id>` to follow up in the same session; the worker does not reread the project (the brief then drops the "read AGENTS.md" part). Always pass the explicit id, since "the latest session" may belong to another run in parallel. Start a new session for a fresh, independent review.
+- `--model <id>` and `--effort <level>` work for all 4 workers; the effort is checked against the list the probe found (codex also has `max`, `ultra`), otherwise low/medium/high/xhigh. Leave them out and each CLI uses its own config. Copilot with model `auto` rejects `--effort`, so pair it with `--model`.
+- `--json`: prints `{agent, model, seconds, exit_code, session, tokens, answer, error}`. `tokens` is `{input, cached, output}` (input includes cached); kiro only reports `{credits}`. With or without `--json`, every call appends one line (without the brief) to `.handoff/log.jsonl`.
+- `--diff`: appends the list of changed files (`git diff HEAD` plus untracked files) to the brief. Files that look like secrets (`.env*`, `*.pem`, `*.key`, JSON with `private_key`…) are left out and the script prints a warning.
+- `--timeout <seconds>`: default 900.
+- `--label <task name>`: a short name for the call; shown in the Log tab (filterable) and the Running tab. It is written to the log, so keep secrets out of it.
+- `--dry-run`: prints the order of agents the call would try (including `auto`), with no AI call and no log line.
+- `auto` moves an agent that just hit a quota/login error to the end of the list until the reset time the error named (e.g. "try again at 1:20 PM", "in 3h 20m", at most 7 days); errors that name no time cool it for 30 minutes (set `CROSSHAND_COOLDOWN` in minutes; `0` = off). A later success clears it.
+- Mid-run errors: quota, login, missing CLI and timeout move on to the next agent; transient errors (5xx, overloaded, empty answer, a non-zero exit with no message) retry the same agent once first (unless it already changed files); anything else stops (exit 1). The next agent's brief gets an "Agent X stopped midway…" note: what it did (from the activity log) and which files it changed. With `--write`, `--on-fail keep` (default) lets the next agent carry on from the half-done files, `--on-fail revert` restores them to how they were when the try started.
+- `--fallback`: a named agent (e.g. `codex`) that hits one of the errors above goes on along the role's tier list (default standard). With `--session`, that session is only used for the first agent; later agents start a new one.
+- Exit 5: every agent tried is out of quota / not logged in / missing / transiently failing. The answer lists each agent, the reason and when it cools down; the orchestrator does the task itself.
+- `--gate`: after the worker answers, runs the check command in `.claude/gate.txt` (one line, e.g. `npm test`; lines starting with `#` are skipped). On failure it prints the last 20 lines and exits 3. The command comes from the file, not an argument, so the allow rule for `delegate.py` does not become a way to run arbitrary commands.
+- `--review [agent]` (with `--write`): after writing, a different agent (default `auto`, skipping the writer) reviews the diff read-only with the reviewer role; its result is printed after a `--- review (<agent>) ---` line.
+- Skills, plugins, MCP: workers still load their global config and decide themselves when to use them. When a tool needs an approval that headless mode cannot ask for, the worker stops and the answer ends with `needs: allow <server>/<tool>` (or `needs: answer <question>` when it needs an answer), plus `session: <id>`, exit code 4. Once approved, continue: `delegate.py <agent> "Approved, continue" --session <id> --allow <server>/<tool>`. Tools to always allow go in the panel, Agents tab, "auto-approved tools" button (stored in `agents.json`, under `allow`). Tested for real on agy and kiro; codex not yet (out of quota); copilot `-p` on the test machine showed no tools from user MCP servers, so there was nothing to approve.
+- `--write` holds the `.handoff/write.lock` lock while it runs; if another worker is writing, it fails (exit 2). Delete a lock left behind by a killed run by hand.
+- Every brief gets an extra rule: each finding gives `file:line`, how it was checked and a confidence level; for framework behavior, read the local docs/source first. The orchestrator still checks each finding before acting on it.
 
-- `--role <tên>`: bảo worker đóng vai theo một file trong `.claude/crosshand/` (trong repo kit là `crosshand/`). `--list-roles` in danh sách vai. Có các vai: `orchestrator`, `requirement`, `architecture`, `reviewer`, `testing`, `backend-dotnet`, `frontend-react`, `database`, và các workflow `workflow-feature`, `workflow-bugfix`, `workflow-code-review`, `workflow-cicd-review`. Gõ sai tên thì script in ra danh sách vai có sẵn.
+- `--role <name>`: tells the worker to take the role in a file under `.claude/crosshand/` (`crosshand/` in the kit repo). `--list-roles` prints them. Roles: `orchestrator`, `requirement`, `architecture`, `reviewer`, `testing`, `backend-dotnet`, `frontend-react`, `database`, and the workflows `workflow-feature`, `workflow-bugfix`, `workflow-code-review`, `workflow-cicd-review`. A wrong name prints the list of roles.
 
-### Chọn agent tự động (`auto`) và panel
+### Automatic agent choice (`auto`) and the panel
 
-Mỗi máy có agent và gói đăng ký khác nhau, nên model/effort không ghi cứng trong kit:
+Every machine has different agents and plans, so models and efforts are not hard-coded in the kit:
 
-- Mỗi role có `tier:` trong frontmatter: `requirement`, `architecture` là `deep`; các role khác là `standard`.
-- `uv run .claude/probe.py` rà PATH, rồi hỏi từng CLI tìm được danh sách model (`agy models`, `kiro-cli chat --list-models`, cache của codex, `copilot help config`). Không gọi AI. Kết quả ở `~/.agent-crosshand/agents.json`, dùng chung cho mọi dự án trên máy. Probe cũng kiểm tra đăng nhập mà không gọi AI (`codex login status`, `kiro-cli whoami`, `agy login --status`; copilot không có lệnh nên là "chưa rõ"), chỉ lưu kết quả ok/missing/unknown; agent chưa đăng nhập bị `auto` đẩy xuống cuối. `install.py` tự chạy probe. `--ping` gửi thử "Reply OK" để kiểm tra đăng nhập (tốn chút quota).
-- `delegate.py auto --role X` lấy danh sách ưu tiên của tier đó, chạy agent đầu tiên có trên máy, gặp lỗi quota/login thì chuyển sang dòng tiếp theo. Xuống cuối danh sách: agent đang nguội, chưa đăng nhập, đang chạy đủ `CROSSHAND_MAX_PARALLEL` lần (mặc định 2), hoặc lỗi 3 lần liên tiếp trong 15 phút (nguội 10 phút; lỗi tiếp ngay sau đó thì gấp đôi, tối đa 60). Câu trả lời có thêm dòng `agent: <tên>`; muốn hỏi tiếp thì dùng tên đó kèm `--session`.
-- Chưa sửa gì thì danh sách mặc định gồm mọi agent rà được theo thứ tự codex → agy → kiro → copilot, dùng model mặc định của CLI, effort high/medium/low cho deep/standard/fast.
-- `uv run .claude/panel.py` mở trang `http://localhost:2310` (chỉ nghe `127.0.0.1`; cổng bận thì lấy cổng trống khác; có token ngẫu nhiên trong URL; Ctrl+C để tắt):
-  - **Sơ đồ** (tab mặc định): Claude Code ở trên, các agent bên dưới, model dưới mỗi agent (nút Model: Hiện / Tự động = chỉ agent đang chạy hoặc đang chọn / Ẩn). Màu kèm chữ: xanh đang chạy (dây chạy), vàng vừa xong (30 phút), đỏ lỗi (đang nguội có đếm ngược, chưa đăng nhập, lỗi liên tiếp), nhạt = sẵn sàng. Nét đứt cam: agent lỗi → agent thay trong 24 giờ qua (rê chuột xem lý do). Kéo để di chuyển, nút +/−/vừa khung. Bấm (hoặc Tab rồi Enter) vào agent để xem model, nguội tới lúc nào, token hôm nay/7 ngày, 5 lần gọi gần nhất và phiên có thể tiếp tục (nút chép lệnh; panel không tự chạy worker).
-  - **Agents**: agent và model rà được, nút Rà lại, form thêm agent mà probe không tìm ra (vd Kimi): lệnh chạy có `{brief}`, tham số chỉ đọc, tham số ghi, tham số model.
-  - **Ưu tiên**: sắp xếp agent/model/effort cho từng tier, Lưu hoặc Về mặc định.
-  - **Log**: thống kê `.handoff/log.jsonl` của dự án theo agent/model/role (lần gọi, lỗi, giây, tokens).
-- Trong Claude Code, panel không tự mở; gõ `/ach` sẽ hiện 3 lệnh (install.py chép vào `.claude/commands/ach-*.md`):
-  - `/ach-overview`: chạy thẳng `uv run .claude/panel.py --overview` và in tóm tắt (agent, số model, token hôm nay, agent đang nguội tới lúc nào, thứ tự ưu tiên từng tier, 5 lần gọi gần nhất, phiên dở có thể tiếp tục), không mở trình duyệt.
-  - `/ach-panel`: chạy panel ở nền, mở tab trình duyệt và in URL; bảo Claude dừng khi xong.
-- Xem worker đang làm gì (không tốn token, chỉ xem): tab **Đang chạy**, bấm "Xem" để thấy hoạt động cập nhật mỗi 2 giây (đọc file nào, gọi tool gì, đang viết gì). `delegate.py` đọc output của worker theo luồng và ghi bản tóm tắt vào `.handoff/running/<pid>.log`; khi xong, file chuyển sang `.handoff/sessions/` (giữ 20 lần gần nhất, đổi bằng `CROSSHAND_KEEP`, `0` = không giữ). Tab **Log**: nút "Xem" mở lại bản ghi đó; nút "Mở phiên" chép lệnh mở lại đúng phiên trong CLI gốc (vd `kiro-cli chat --resume-id <id>`) để dán vào terminal. Mở lại là tiếp tục cuộc trò chuyện, gõ gì worker sẽ làm tiếp. Bản ghi có thể chứa nội dung file worker đã đọc; `.handoff/` đã được gitignore.
-  - `/ach-probe`: chạy thẳng `uv run .claude/probe.py` để rà lại CLI và model.
-  - Codex và agy: install.py chép thêm skill `.agents/skills/ach/SKILL.md` (cả hai CLI đều đọc thư mục này). Trong agy gõ `/ach overview`, trong Codex gõ `$ach overview` (Codex gọi skill bằng `$`). Với `panel`, agent mở panel trong cửa sổ riêng để không bị treo lượt chat.
-- Agent tự thêm chỉ trả về stdout (không có tokens/session). Kit không kiểm chứng được chế độ chỉ đọc của chúng.
+- Each role has `tier:` in its frontmatter: `requirement` and `architecture` are `deep`; the other roles are `standard`.
+- `uv run .claude/probe.py` scans PATH, then asks each CLI it found for its models (`agy models`, `kiro-cli chat --list-models`, codex's cache, `copilot help config`). No AI call. The result goes to `~/.agent-crosshand/agents.json`, shared by every project on the machine. The probe also checks the login without an AI call (`codex login status`, `kiro-cli whoami`, `agy login --status`; copilot has no such command, so it is "unknown") and keeps only ok/missing/unknown; `auto` moves agents that are not logged in to the end. `install.py` runs the probe. `--ping` sends a test "Reply OK" to check the login (uses a little quota).
+- `delegate.py auto --role X` takes that tier's priority list, runs the first agent present on the machine and moves to the next row on a quota/login error. Moved to the end of the list: agents cooling down, not logged in, already running `CROSSHAND_MAX_PARALLEL` times (default 2), or failing 3 times in a row within 15 minutes (cool for 10 minutes; failing again right after doubles it, up to 60). The answer gets an extra `agent: <name>` line; to follow up, use that name with `--session`.
+- Without edits, the default list is every agent the probe found, in the order codex → agy → kiro → copilot, with the CLI's default model and effort high/medium/low for deep/standard/fast.
+- `uv run .claude/panel.py` opens `http://localhost:2310` (listens on `127.0.0.1` only; if the port is busy it takes a free one; a random token in the URL; Ctrl+C to stop). The VI / EN buttons at the top right switch the interface language (saved in the browser; defaults to the browser's language):
+  - **Map** (default tab): Claude Code on top, the agents below, models under each agent (Model buttons: Show / Auto = only running or selected agents / Hide). Colors come with text: green running (animated wire), yellow just done (30 minutes), red error (cooling with a countdown, not logged in, repeated errors), faint = ready. Dashed orange: failed agent → the agent that took over in the last 24 hours (hover for the reason). Drag to pan, +/−/fit buttons. Click an agent (or Tab, then Enter) to see its models, when it stops cooling, tokens today/7 days, the last 5 calls and the sessions you can resume (copy-command button; the panel never runs a worker itself).
+  - **Agents**: the agents and models found, a Rescan button, and a form to add an agent the probe cannot find (e.g. Kimi): a run command with `{brief}`, read-only args, write args, model args.
+  - **Priority**: order the agent/model/effort for each tier, Save or Reset to defaults.
+  - **Log**: stats from the project's `.handoff/log.jsonl` by agent/model/role (calls, errors, seconds, tokens).
+- The panel never opens by itself. From any shell: `uv run .claude/panel.py` (add `--overview` for a text summary). In Claude Code, typing `/ach` shows 3 commands (install.py copies them to `.claude/commands/ach-*.md`):
+  - `/ach-overview`: runs `uv run .claude/panel.py --overview` and prints a summary (agents, model counts, tokens today, which agents cool down until when, each tier's order, the last 5 calls, sessions you can resume), without a browser.
+  - `/ach-panel`: runs the panel in the background, opens a browser tab and prints the URL; tell Claude to stop it when you are done.
+  - `/ach-probe`: runs `uv run .claude/probe.py` to rescan the CLIs and models.
+  - Codex and agy: install.py also copies the skill `.agents/skills/ach/SKILL.md` (both CLIs read that folder). In agy type `/ach overview`, in Codex `$ach overview` (Codex calls skills with `$`). For `panel`, the agent opens the panel in its own window so the chat turn does not hang.
+- See what a worker is doing (no tokens, view only): the **Running** tab, "View" shows its activity every 2 seconds (which files it reads, which tools it calls, what it is writing). `delegate.py` reads the worker's output as a stream and writes a summary to `.handoff/running/<pid>.log`; when the call ends, the file moves to `.handoff/sessions/` (the last 20 are kept; set `CROSSHAND_KEEP`, `0` = keep none). In the **Log** tab, "View" reopens that record and "Open session" copies the command that reopens the same session in its own CLI (e.g. `kiro-cli chat --resume-id <id>`) to paste in a terminal. Reopening continues the conversation: whatever you type, the worker acts on. Records may contain the content of files the worker read; `.handoff/` is gitignored.
+- Custom agents only return stdout (no tokens/session). The kit cannot verify their read-only mode.
 
-- Agent: `auto`, `agy`, `codex`, `kiro`, `copilot`, hoặc tên agent tự thêm. Mặc định chỉ đọc; `--write` cho phép ghi (Copilot chưa hỗ trợ).
-- `agy`: không chọn `--model` thì dùng mặc định của agy; nếu hết quota (và không có `--session`) thì tự thử lại một lần với `claude-sonnet-4-6` (đổi bằng biến `AGY_FALLBACK_MODEL`). Brief phải nêu đúng tên file cần đọc, vì ở chế độ headless agy không khám phá thư mục được.
-- Chạy nhiều agent song song bằng `run_in_background` của Bash.
-- Việc nhỏ thì Claude tự làm; chỉ giao khi việc nặng đọc/lặp hoặc cần ý kiến độc lập.
+- Agents: `auto`, `agy`, `codex`, `kiro`, `copilot`, or the name of a custom agent. Read-only by default; `--write` allows writes (not supported by Copilot yet).
+- `agy`: without `--model` it uses agy's default; on a quota error (and without `--session`) it retries once on `claude-sonnet-4-6` (set `AGY_FALLBACK_MODEL` to change it). The brief must name the exact files to read, because headless agy cannot explore folders.
+- Run several workers in parallel as background jobs (in Claude Code: Bash's `run_in_background`).
+- The main agent does small tasks itself; it delegates only heavy read/loop work or when an independent opinion is wanted.
 
-## Yêu cầu
+## Requirements
 
-`uv`, và các CLI cần dùng đã cài và đăng nhập: `agy`, `codex`, `kiro-cli`, `copilot`.
+`uv`, and the CLIs you want to use, installed and logged in: `agy`, `codex`, `kiro-cli`, `copilot`.
 
 ## License
 
-MIT, xem [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

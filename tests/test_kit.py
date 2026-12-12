@@ -4,6 +4,7 @@ import http.client
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -325,6 +326,16 @@ class Rename(unittest.TestCase):
                     mock.patch.dict(os.environ, {"CROSSHAND_HOME": ""}):
                 self.assertEqual(delegate.load_config()["tiers"], {"deep": [["codex", None, None]]})
             self.assertTrue(new.exists() and old.exists())
+
+
+class PanelLang(unittest.TestCase):
+    def test_every_ui_string_has_english(self):
+        page = panel.PAGE
+        keys = set(re.findall(r'T\("((?:[^"\\]|\\.)*)"\)', page))
+        # static header text is translated by key too (the tree walk in the page)
+        keys |= {"Sơ đồ", "Đang chạy", "Ưu tiên", "Mục", "Giao diện", "Theo hệ thống", "Sáng", "Tối", "Ngôn ngữ"}
+        en = set(re.findall(r'"((?:[^"\\]|\\.)*)":', page[page.index("const EN = {"):page.index("const T = ")]))
+        self.assertEqual(sorted(keys - en), [])
 
 
 class Install(unittest.TestCase):

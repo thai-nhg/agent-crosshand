@@ -327,7 +327,7 @@ try { const t = localStorage.getItem("panel-theme"); if (t === "light" || t === 
   --bg: #f5f6f8; --surface: #ffffff; --surface-2: #f0f2f5; --text: #151821; --muted: #545b69; --faint: #6b7280;
   --line: #e3e6eb; --line-strong: #d2d6de;
   --accent: #4f46e5; --accent-hover: #4338ca; --accent-soft: #eef0ff; --accent-text: #ffffff;
-  --ok: #15803d; --ok-soft: #e7f6ec; --bad: #c62828; --bad-soft: #fdecec; --warn: #a16207; --warn-soft: #fdf5e1;
+  --ok: #15803d; --ok-soft: #e7f6ec; --bad: #c62828; --bad-soft: #fdecec; --warn: #a16207; --warn-soft: #fdf5e1; --logo: #eab308;
   --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 1px 3px rgba(16, 24, 40, .06);
   --shadow-lg: 0 8px 24px rgba(16, 24, 40, .14);
   --fb: #c2410c;
@@ -341,7 +341,7 @@ try { const t = localStorage.getItem("panel-theme"); if (t === "light" || t === 
     --bg: #0e1015; --surface: #161920; --surface-2: #1d2129; --text: #e7e9ee; --muted: #a7adba; --faint: #8b93a1;
     --line: #272c36; --line-strong: #343a46;
     --accent: #8b8df9; --accent-hover: #a3a5fb; --accent-soft: #24264a; --accent-text: #0e1015;
-    --ok: #4ade80; --ok-soft: #12291b; --bad: #f87171; --bad-soft: #351718; --warn: #fbbf24; --warn-soft: #33270c; --fb: #fb923c;
+    --ok: #4ade80; --ok-soft: #12291b; --bad: #f87171; --bad-soft: #351718; --warn: #fbbf24; --warn-soft: #33270c; --logo: #fbbf24; --fb: #fb923c;
     --shadow: 0 0 0 1px rgba(255, 255, 255, .02); --shadow-lg: 0 8px 28px rgba(0, 0, 0, .55);
   }
 }
@@ -350,7 +350,7 @@ try { const t = localStorage.getItem("panel-theme"); if (t === "light" || t === 
   --bg: #0e1015; --surface: #161920; --surface-2: #1d2129; --text: #e7e9ee; --muted: #a7adba; --faint: #8b93a1;
   --line: #272c36; --line-strong: #343a46;
   --accent: #8b8df9; --accent-hover: #a3a5fb; --accent-soft: #24264a; --accent-text: #0e1015;
-  --ok: #4ade80; --ok-soft: #12291b; --bad: #f87171; --bad-soft: #351718; --warn: #fbbf24; --warn-soft: #33270c; --fb: #fb923c;
+  --ok: #4ade80; --ok-soft: #12291b; --bad: #f87171; --bad-soft: #351718; --warn: #fbbf24; --warn-soft: #33270c; --logo: #fbbf24; --fb: #fb923c;
   --shadow: 0 0 0 1px rgba(255, 255, 255, .02); --shadow-lg: 0 8px 28px rgba(0, 0, 0, .55);
 }
 * { box-sizing: border-box; }
@@ -364,8 +364,8 @@ h2 { font-size: 14px; margin: 0; font-weight: 650; }
 p { margin: 0; }
 .sub { color: var(--muted); font-size: 13px; }
 .faint { color: var(--faint); }
-.logo { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; }
-.logo svg { width: 16px; height: 16px; }
+.logo { display: grid; color: var(--text); }
+.logo svg { width: 26px; height: 26px; }
 [hidden] { display: none !important; }
 
 /* header: title, tabs, theme on one line */
@@ -377,7 +377,7 @@ p { margin: 0; }
 .seg button:hover { color: var(--text); }
 .seg button[aria-checked="true"], .seg button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); font-weight: 600; }
 .seg svg { width: 15px; height: 15px; }
-.theme button { padding: 5px 8px; }
+.theme button, .lang button { padding: 5px 9px; }
 .count { font-size: 11.5px; font-weight: 600; color: var(--faint); font-variant-numeric: tabular-nums; }
 .count.bad { color: var(--bad); }
 
@@ -598,7 +598,7 @@ footer.foot code { color: var(--muted); }
 <body>
 <main>
   <header class="top">
-    <h1><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5v4M12 11.5l-5.5 5.5M12 11.5l5.5 5.5"/></svg></span>Agent Panel</h1>
+    <h1><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="2" y="2" width="6" height="6" rx="1.5" fill="currentColor"/><g stroke="currentColor" stroke-width="1.5"><rect x="16.75" y="2.75" width="4.5" height="4.5" rx="1"/><rect x="2.75" y="16.75" width="4.5" height="4.5" rx="1"/><rect x="16.75" y="16.75" width="4.5" height="4.5" rx="1"/></g><path d="M9.5 5h5M5 9.5v5" stroke="var(--logo)" stroke-width="1.8" stroke-dasharray="2 1"/><path d="m9.1 9.1 5.8 5.8" stroke="var(--logo)" stroke-width="1.8" stroke-dasharray="2.2 0.8"/></svg></span>Agent Panel</h1>
     <nav class="seg tabs" role="tablist" aria-label="Mục">
       <button role="tab" data-tab="map" aria-selected="true">Sơ đồ <span class="count" id="count-map"></span></button>
       <button role="tab" data-tab="run" aria-selected="false">Đang chạy <span class="count" id="count-run"></span></button>
@@ -611,6 +611,10 @@ footer.foot code { color: var(--muted); }
       <button role="radio" data-theme-set="light" aria-checked="false" title="Sáng" aria-label="Sáng"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
       <button role="radio" data-theme-set="dark" aria-checked="false" title="Tối" aria-label="Tối"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
     </div>
+    <div class="seg lang" role="radiogroup" aria-label="Ngôn ngữ">
+      <button role="radio" data-lang-set="vi" aria-checked="false" lang="vi">VI</button>
+      <button role="radio" data-lang-set="en" aria-checked="false" lang="en">EN</button>
+    </div>
   </header>
 
   <section id="map" class="stack" role="tabpanel"></section>
@@ -622,6 +626,60 @@ footer.foot code { color: var(--muted); }
 </main>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
+/* language: UI strings are written in Vietnamese and wrapped in T(); EN maps each one (a missing key shows the Vietnamese) */
+let LANG = "vi";
+try { LANG = localStorage.getItem("panel-lang") || (navigator.language.startsWith("vi") ? "vi" : "en"); } catch (e) {}
+const EN = {
+  "Mục": "Sections", "Sơ đồ": "Map", "Ưu tiên": "Priority", "Giao diện": "Theme", "Theo hệ thống": "System", "Sáng": "Light", "Tối": "Dark",
+  "Ngôn ngữ": "Language",
+  " giây": " s", " phút": " min", " giờ": " h", " ngày ": " d ", "Cấu hình ": "Config ", "Đang tải…": "Loading…",
+  "Chưa có hoạt động.": "No activity yet.", "Đã chép lệnh, dán vào terminal: ": "Command copied, paste it in a terminal: ",
+  "Hoạt động": "Activity", "chỉ xem, cập nhật mỗi 2 giây": "view only, updates every 2 s",
+  "Không có worker nào đang chạy": "No worker is running",
+  "Mỗi lần gọi delegate.py hiện ở đây đến khi xong; kết quả sang tab Log.": "Each delegate.py call shows here until it ends; the result goes to the Log tab.",
+  "Đang chạy": "Running", "Việc": "Task", "Đã chạy": "Elapsed", "lần ": "try ", "mặc định": "default", "review của ": "review of ",
+  "chỉ đọc": "read only", "ghi file": "writes files", "tiếp phiên": "resumed", "Ẩn": "Hide", "Xem": "View",
+  "vừa xong": "just now", " phút trước": " min ago", " giờ trước": " h ago",
+  "Vừa xong": "Just done", "Lỗi": "Error", "Sẵn sàng": "Ready", "Không có": "Missing",
+  "lỗi liên tiếp": "repeated errors", "nguội": "cooling", ", còn ": ", ", "chưa đăng nhập": "not logged in", "đang chạy": "running",
+  "sẵn sàng (probe lỗi)": "ready (probe error)", "sẵn sàng": "ready", "sẵn sàng · login chưa rõ": "ready · login unknown",
+  "không có trên máy": "not on this machine", "xong ": "done ",
+  "Sơ đồ: Claude Code gọi các agent": "Map: Claude Code calls the agents", "Hiện model": "Show models", "Hiện": "Show", "Tự động": "Auto",
+  "Chỉ model của agent đang chạy hoặc đang chọn": "Only the models of running or selected agents",
+  "Phóng to": "Zoom in", "Thu nhỏ": "Zoom out", "Vừa khung": "Fit", "Sơ đồ worker": "Worker map", "Lỗi / nguội": "Error / cooling",
+  "Chuyển agent": "Agent switch", " đang chạy · ": " running · ", " lỗi": " errors", " · đang chạy": " · running",
+  " · nguội tới ": " · cooling until ", " lần trong 24 giờ)": " times in 24 h)", " đang chạy": " running", " lần · ": " calls · ",
+  "đã đăng nhập": "logged in", "không kiểm được (CLI không có lệnh)": "cannot check (the CLI has no command)", "Đóng": "Close",
+  "Lỗi liên tiếp": "Repeated errors", "Hết quota hoặc lỗi login": "Out of quota or login error", ". Nguội tới ": ". Cooling until ",
+  "Chưa đăng nhập. Chạy ": "Not logged in. Run ", " trong terminal rồi bấm Rà lại ở tab Agents.": " in a terminal, then press Rescan in the Agents tab.",
+  "Trạng thái": "Status", "Đăng nhập": "Login", "Hôm nay": "Today", "7 ngày": "7 days", "5 lần gọi gần nhất": "Last 5 calls",
+  "Chưa gọi lần nào.": "No calls yet.", "Có thể tiếp tục": "Can resume", "Chép lệnh": "Copy command", "Thứ tự ưu tiên": "Priority order",
+  "tự thêm": "custom", "Xoá agent ": "Delete agent ", "Đã xoá ": "Deleted ", "Xoá": "Delete",
+  "Tool MCP agent được gọi không cần hỏi": "MCP tools the agent may call without asking", " tool tự duyệt": " auto-approved tools",
+  "Mỗi dòng một tool dạng server/tool (vd context7/resolve-library-id). Chỉ nên thêm tool chỉ đọc.": "One server/tool per line (e.g. context7/resolve-library-id). Add read-only tools only.",
+  "Đã lưu quyền cho ": "Saved permissions for ", "Lưu": "Save", "Không rà được effort, dùng mặc định": "No effort list found, using defaults",
+  "Thêm agent": "Add agent", "Tên ": "Name ", "Chữ thường, số, - hoặc _": "Lowercase letters, digits, - or _", "Lệnh chạy ": "Run command ",
+  "Tuỳ chọn": "Optional", "Chỉ đọc": "Read only", "Cho phép ghi": "Allow writes", "Lệnh liệt kê model": "List models command",
+  "Mỗi dòng một tham số. Kit không kiểm chứng được chế độ chỉ đọc của agent tự thêm.": "One argument per line. The kit cannot verify the read-only mode of a custom agent.",
+  "Thêm agent khác": "Add another agent", "Rà PATH và danh sách model. Không gọi AI.": "Scan PATH and model lists. No AI call.",
+  "Đã rà lại.": "Rescanned.", "Rà lại": "Rescan", " agent trên máy": " agents on this machine", "model mặc định": "default model",
+  " (không có)": " (missing)", "effort mặc định": "default effort", "Lên": "Up", "Xuống": "Down", "Bỏ dòng": "Remove row",
+  "Không có trên máy, auto sẽ bỏ qua.": "Not on this machine, auto skips it.", "chưa role nào dùng": "no role uses it yet", "Thêm": "Add",
+  "Trống: auto sẽ báo lỗi với tier này.": "Empty: auto fails for this tier.",
+  "auto thử từ trên xuống, gặp lỗi quota hoặc login thì sang dòng kế.": "auto tries from the top and moves to the next row on a quota or login error.",
+  "Bỏ danh sách đã sửa, dùng thứ tự rà được": "Drop your edits and use the scanned order",
+  "Bỏ danh sách đã sửa và về mặc định?": "Drop your edits and go back to the defaults?", "Đã về mặc định.": "Back to defaults.",
+  "Về mặc định": "Reset to defaults", "Chưa lưu": "Unsaved", "Huỷ": "Cancel", "Đã lưu.": "Saved.",
+  "Chưa có lần gọi nào": "No calls yet", "delegate.py ghi mỗi lần gọi vào ": "delegate.py logs each call to ",
+  "lần gọi": "calls", "lỗi": "errors", "tổng, ": "total, ", " giây/lần": " s/call", "Lần": "Calls", "Giây TB": "Avg s",
+  "chờ duyệt / hỏi lại": "waiting for approval / answer", "Agent đã hết nguội: chép lệnh Mở phiên để làm tiếp": "The agent has cooled down: copy the Open session command to go on",
+  "có thể tiếp tục": "can resume",
+  "Chép lệnh mở lại phiên này trong CLI gốc. Mở lại là tiếp tục cuộc trò chuyện: gõ gì worker sẽ làm tiếp.": "Copy the command that reopens this session in its own CLI. Reopening continues the conversation: whatever you type, the worker acts on.",
+  "Mở phiên": "Open session", "Lọc theo việc ": "Filter by task ", "Tất cả": "All", "Phiên ": "Session ", "(không role)": "(no role)",
+  "Gần nhất": "Recent", " lần": " calls", "Lúc": "Time", "Giây": "Seconds", "Theo agent / model": "By agent / model", "Theo role": "By role",
+};
+const T = s => (LANG === "en" && EN[s]) || s;
+document.documentElement.lang = LANG;
 let S = null, draft = null, dirty = false;
 const openModels = new Set(), openAllow = new Set();
 const $ = id => document.getElementById(id);
@@ -664,9 +722,10 @@ async function busy(btn, fn) {
   try { await fn(); } catch (x) { say(x.message, true); }
   btn.disabled = false; btn.removeAttribute("aria-busy");
 }
-const fmt = n => Math.round(n).toLocaleString("vi-VN");
+const LOCALE = LANG === "en" ? "en-US" : "vi-VN";
+const fmt = n => Math.round(n).toLocaleString(LOCALE);
 const short = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(Math.round(n));
-const dur = s => s < 60 ? fmt(s) + " giây" : s < 3600 ? (s / 60).toFixed(1) + " phút" : (s / 3600).toFixed(1) + " giờ";
+const dur = s => s < 60 ? fmt(s) + T(" giây") : s < 3600 ? (s / 60).toFixed(1) + T(" phút") : (s / 3600).toFixed(1) + T(" giờ");
 function agentsKnown() { return [...S.builtin, ...Object.keys(S.custom)]; }
 function effortsFor(a) { return (S.detected[a] && S.detected[a].efforts) || S.efforts; }
 function saved() { return JSON.parse(JSON.stringify(S.tiers || S.defaults)); }
@@ -687,10 +746,19 @@ function setTheme(t) {
 document.querySelectorAll("[data-theme-set]").forEach(b => b.addEventListener("click", () => setTheme(b.dataset.themeSet)));
 setTheme(document.documentElement.dataset.theme || "auto");
 
+/* language: the header is static HTML, translated once here; switching reloads (beforeunload still guards unsaved tiers) */
+const hdr = document.querySelector(".top"), walk = document.createTreeWalker(hdr, NodeFilter.SHOW_TEXT);
+for (let n; (n = walk.nextNode());) if (n.data.trim()) n.data = n.data.replace(n.data.trim(), T(n.data.trim()));
+hdr.querySelectorAll("[title], [aria-label]").forEach(x => { for (const k of ["title", "aria-label"]) if (x.hasAttribute(k)) x.setAttribute(k, T(x.getAttribute(k))); });
+document.querySelectorAll("[data-lang-set]").forEach(b => {
+  b.setAttribute("aria-checked", String(b.dataset.langSet === LANG));
+  b.addEventListener("click", () => { if (b.dataset.langSet === LANG) return; try { localStorage.setItem("panel-lang", b.dataset.langSet); } catch (e) {} location.reload(); });
+});
+
 const failedRun = r => r.exit_code && r.exit_code !== 4;  // 4 = waiting for an approval or an answer, not a failure
 function render() {
   $("paths").replaceChildren(
-    el("span", { title: S.config_path }, "Cấu hình ", el("code", {}, S.config_path)),
+    el("span", { title: S.config_path }, T("Cấu hình "), el("code", {}, S.config_path)),
     el("span", { title: S.log_path }, "Log ", el("code", {}, S.log_path)),
     S.update ? el("strong", { style: "color:var(--warn)" }, S.update) : "");
   const found = Object.keys(S.detected).length, errs = S.log.filter(failedRun).length;
@@ -703,7 +771,7 @@ function render() {
 /* running: polled every 2s, only this list (re-rendering other tabs would reset open forms) */
 /* activity of one worker (running: polled; finished: kept transcript) */
 const ICON = { tool: "›", ok: "✓", fail: "✗", err: "!", say: "“", think: "…", done: "■", start: "▶" };
-function actBox(id) { return el("div", { class: "act", id, role: "log", "aria-live": "polite" }, el("p", { class: "faint" }, "Đang tải…")); }
+function actBox(id) { return el("div", { class: "act", id, role: "log", "aria-live": "polite" }, el("p", { class: "faint" }, T("Đang tải…"))); }
 async function loadAct(id, q) {
   const box = $(id);
   if (!box) return;
@@ -712,13 +780,13 @@ async function loadAct(id, q) {
   const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 24;
   box.replaceChildren(...(lines.length ? lines.map(l => el("div", { class: "act-row k-" + l.kind },
     el("span", { class: "when" }, l.ts), el("span", { class: "k", "aria-hidden": "true" }, ICON[l.kind] || "·"), el("span", {}, l.text)))
-    : [el("p", { class: "faint" }, "Chưa có hoạt động.")]));
+    : [el("p", { class: "faint" }, T("Chưa có hoạt động."))]));
   if (atBottom) box.scrollTop = box.scrollHeight;
 }
 let openRun = null, logView = null;
 function copyResume(r) {
   const cmd = 'cd "' + r.cwd + '"; ' + r.resume;
-  navigator.clipboard.writeText(cmd).then(() => say("Đã chép lệnh, dán vào terminal: " + r.resume), () => say(cmd, true));
+  navigator.clipboard.writeText(cmd).then(() => say(T("Đã chép lệnh, dán vào terminal: ") + r.resume), () => say(cmd, true));
 }
 
 function renderRun() {
@@ -730,30 +798,30 @@ function renderRun() {
   if (!$("run-table")) $("run").replaceChildren(el("div", { id: "run-table", class: "stack" }), el("div", { id: "run-act" }));
   const act = $("run-act");
   act.hidden = !openRun;
-  if (openRun && !act.firstChild) act.append(el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", {}, "Hoạt động"),
-    el("span", { class: "faint" }, "chỉ xem, cập nhật mỗi 2 giây")), actBox("act-run")));
+  if (openRun && !act.firstChild) act.append(el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", {}, T("Hoạt động")),
+    el("span", { class: "faint" }, T("chỉ xem, cập nhật mỗi 2 giây"))), actBox("act-run")));
   if (!R.length) {
-    $("run-table").replaceChildren(el("div", { class: "card empty" }, el("h2", {}, "Không có worker nào đang chạy"),
-      el("p", { class: "sub", style: "margin-top:4px" }, "Mỗi lần gọi delegate.py hiện ở đây đến khi xong; kết quả sang tab Log.")));
+    $("run-table").replaceChildren(el("div", { class: "card empty" }, el("h2", {}, T("Không có worker nào đang chạy")),
+      el("p", { class: "sub", style: "margin-top:4px" }, T("Mỗi lần gọi delegate.py hiện ở đây đến khi xong; kết quả sang tab Log."))));
     return;
   }
   const now = Date.now() / 1000;
   $("run-table").replaceChildren(el("div", { class: "card" },
-    el("div", { class: "card-head" }, el("h2", {}, "Đang chạy"), el("span", { class: "faint" }, R.length + " worker")),
+    el("div", { class: "card-head" }, el("h2", {}, T("Đang chạy")), el("span", { class: "faint" }, R.length + " worker")),
     el("div", { class: "table-wrap" }, el("table", {},
-      el("thead", {}, el("tr", {}, ["Agent", "Model", "Role", "Việc", "Đã chạy", ""]
+      el("thead", {}, el("tr", {}, ["Agent", "Model", "Role", T("Việc"), T("Đã chạy"), ""]
         .map((h, i) => el("th", { class: i === 4 ? "num" : null }, h)))),
       el("tbody", {}, R.map(r => el("tr", {},
-        el("td", {}, el("strong", {}, r.agent), r.attempt > 1 ? el("span", { class: "chip warn", style: "margin-left:6px" }, "lần " + r.attempt) : null),
-        el("td", { class: r.model ? "mono" : "faint" }, r.model || "mặc định"),
+        el("td", {}, el("strong", {}, r.agent), r.attempt > 1 ? el("span", { class: "chip warn", style: "margin-left:6px" }, T("lần ") + r.attempt) : null),
+        el("td", { class: r.model ? "mono" : "faint" }, r.model || T("mặc định")),
         el("td", { class: r.role ? "" : "faint" }, r.role || "–"),
         el("td", { title: r.task }, r.label ? el("strong", {}, r.label) : null, r.label ? el("br") : null,
-          r.review_of ? el("span", { class: "chip accent", style: "margin-right:6px" }, "review của " + r.review_of) : null, r.task),
+          r.review_of ? el("span", { class: "chip accent", style: "margin-right:6px" }, T("review của ") + r.review_of) : null, r.task),
         el("td", { class: "num" }, dur(now - r.started)),
-        el("td", { class: "chips" }, r.write ? el("span", { class: "chip bad" }, "ghi file") : el("span", { class: "chip" }, "chỉ đọc"),
-          r.session ? el("span", { class: "chip", title: r.session }, "tiếp phiên") : null,
+        el("td", { class: "chips" }, r.write ? el("span", { class: "chip bad" }, T("ghi file")) : el("span", { class: "chip" }, T("chỉ đọc")),
+          r.session ? el("span", { class: "chip", title: r.session }, T("tiếp phiên")) : null,
           el("button", { class: "btn quiet", "aria-expanded": String(openRun === r.pid),
-            onclick: () => { openRun = openRun === r.pid ? null : r.pid; $("run-act").replaceChildren(); renderRun(); } }, openRun === r.pid ? "Ẩn" : "Xem")))))))));
+            onclick: () => { openRun = openRun === r.pid ? null : r.pid; $("run-act").replaceChildren(); renderRun(); } }, openRun === r.pid ? T("Ẩn") : T("Xem"))))))))));
   if (openRun) loadAct("act-run", "pid=" + openRun);
 }
 async function poll() {
@@ -790,13 +858,13 @@ let modelsMode = "auto";
 try { modelsMode = localStorage.getItem("panel-models") || "auto"; } catch (e) {}
 const epoch = ts => ts ? new Date(ts).getTime() / 1000 : null;  // log ts is local time without a zone
 const clock = s => { s = Math.max(0, Math.round(s));
-  if (s >= 86400) return Math.floor(s / 86400) + " ngày " + Math.floor(s % 86400 / 3600) + " giờ";
+  if (s >= 86400) return Math.floor(s / 86400) + T(" ngày ") + Math.floor(s % 86400 / 3600) + T(" giờ");
   const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
-const hhmm = t => new Date(t * 1000).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
-const ago = s => s < 60 ? "vừa xong" : s < 3600 ? Math.floor(s / 60) + " phút trước" : Math.floor(s / 3600) + " giờ trước";
+const hhmm = t => new Date(t * 1000).toLocaleString(LOCALE, { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+const ago = s => s < 60 ? T("vừa xong") : s < 3600 ? Math.floor(s / 60) + T(" phút trước") : Math.floor(s / 3600) + T(" giờ trước");
 const cut = (t, n) => t.length > n ? t.slice(0, n - 1) + "…" : t;
-const STATE_LABEL = { active: "Đang chạy", recent: "Vừa xong", error: "Lỗi", healthy: "Sẵn sàng", idle: "Không có" };
+const STATE_LABEL = { active: T("Đang chạy"), recent: T("Vừa xong"), error: T("Lỗi"), healthy: T("Sẵn sàng"), idle: T("Không có") };
 const STATE_CHIP = { active: "ok", recent: "warn", error: "bad", healthy: "", idle: "" };
 function coolOf(a) {  // the cooldown of this agent's models that ends last
   let best = null;
@@ -808,18 +876,18 @@ function coolOf(a) {  // the cooldown of this agent's models that ends last
 }
 function agentState(a) {
   const now = Date.now() / 1000, d = S.detected[a], run = S.running.filter(r => r.agent === a), cool = coolOf(a);
-  if (cool) return { s: "error", text: (cool.reason === "lỗi liên tiếp" ? "lỗi liên tiếp" : "nguội") + ", còn ", until: cool.until, cool };
-  if (d && d.auth === "missing") return { s: "error", text: "chưa đăng nhập" };
-  if (run.length) return { s: "active", text: "đang chạy" + (run.length > 1 ? " ×" + run.length : "") + (run[0].label ? " · " + run[0].label : "") };
+  if (cool) return { s: "error", text: (cool.reason === "lỗi liên tiếp" ? T("lỗi liên tiếp") : T("nguội")) + T(", còn "), until: cool.until, cool };
+  if (d && d.auth === "missing") return { s: "error", text: T("chưa đăng nhập") };
+  if (run.length) return { s: "active", text: T("đang chạy") + (run.length > 1 ? " ×" + run.length : "") + (run[0].label ? " · " + run[0].label : "") };
   const last = S.log.filter(r => r.agent === a && r.exit_code === 0).pop(), t = last && epoch(last.ts);
-  if (t && now - t < 1800) return { s: "recent", text: "xong " + ago(now - t) };
-  if (d) return { s: "healthy", text: d.error ? "sẵn sàng (probe lỗi)" : d.auth === "ok" ? "sẵn sàng" : "sẵn sàng · login chưa rõ" };
-  return { s: "idle", text: "không có trên máy" };
+  if (t && now - t < 1800) return { s: "recent", text: T("xong ") + ago(now - t) };
+  if (d) return { s: "healthy", text: d.error ? T("sẵn sàng (probe lỗi)") : d.auth === "ok" ? T("sẵn sàng") : T("sẵn sàng · login chưa rõ") };
+  return { s: "idle", text: T("không có trên máy") };
 }
 function modelsOf(a) {
   const set = new Set();
-  for (const r of S.running) if (r.agent === a) set.add(r.model || "mặc định");
-  for (const rows of Object.values(S.tiers || S.defaults)) for (const [ag, m] of rows) if (ag === a) set.add(m || "mặc định");
+  for (const r of S.running) if (r.agent === a) set.add(r.model || T("mặc định"));
+  for (const rows of Object.values(S.tiers || S.defaults)) for (const [ag, m] of rows) if (ag === a) set.add(m || T("mặc định"));
   return [...set];
 }
 function fallbacks() {  // agent a failed, agent b took over: from failed[] of the last 24 h
@@ -852,18 +920,18 @@ function zoom(f) {
 }
 function selectAgent(a) { if (mapDragged) return; mapSel = mapSel === a ? null : a; mapSig = ""; renderMap(); }
 function mapShell() {
-  const svg = sv("svg", { id: "topo-svg", role: "group", "aria-label": "Sơ đồ: Claude Code gọi các agent" });
+  const svg = sv("svg", { id: "topo-svg", role: "group", "aria-label": T("Sơ đồ: Claude Code gọi các agent") });
   const topo = el("div", { class: "topo", id: "topo" }, svg,
-    el("div", { class: "seg topo-models", role: "radiogroup", "aria-label": "Hiện model" }, el("span", { class: "lbl" }, "Model"),
-      [["on", "Hiện"], ["auto", "Tự động"], ["off", "Ẩn"]].map(([m, t]) => el("button", { role: "radio", "aria-checked": String(modelsMode === m),
-        title: m === "auto" ? "Chỉ model của agent đang chạy hoặc đang chọn" : null,
+    el("div", { class: "seg topo-models", role: "radiogroup", "aria-label": T("Hiện model") }, el("span", { class: "lbl" }, "Model"),
+      [["on", T("Hiện")], ["auto", T("Tự động")], ["off", T("Ẩn")]].map(([m, t]) => el("button", { role: "radio", "aria-checked": String(modelsMode === m),
+        title: m === "auto" ? T("Chỉ model của agent đang chạy hoặc đang chọn") : null,
         onclick: e => { modelsMode = m; try { localStorage.setItem("panel-models", m); } catch (x) {}
           e.currentTarget.parentNode.querySelectorAll("[role=radio]").forEach(b => b.setAttribute("aria-checked", String(b === e.currentTarget)));
           mapSig = ""; renderMap(); } }, t))),
     el("div", { class: "topo-tools" },
-      el("button", { class: "icon-btn", "aria-label": "Phóng to", title: "Phóng to", onclick: () => zoom(0.8) }, icon("plus")),
-      el("button", { class: "icon-btn", "aria-label": "Thu nhỏ", title: "Thu nhỏ", onclick: () => zoom(1.25) }, icon("minus")),
-      el("button", { class: "icon-btn", "aria-label": "Vừa khung", title: "Vừa khung", onclick: fitView }, icon("fit"))));
+      el("button", { class: "icon-btn", "aria-label": T("Phóng to"), title: T("Phóng to"), onclick: () => zoom(0.8) }, icon("plus")),
+      el("button", { class: "icon-btn", "aria-label": T("Thu nhỏ"), title: T("Thu nhỏ"), onclick: () => zoom(1.25) }, icon("minus")),
+      el("button", { class: "icon-btn", "aria-label": T("Vừa khung"), title: T("Vừa khung"), onclick: fitView }, icon("fit"))));
   // drag to pan; a drag that started on a node does not also select it
   let drag = null;
   topo.addEventListener("pointerdown", e => {
@@ -887,8 +955,8 @@ function mapShell() {
   $("map").replaceChildren(el("div", { class: "map-wrap", id: "map-wrap" },
     el("div", { class: "card" },
       el("div", { class: "card-head" },
-        el("div", { class: "grow" }, el("h2", {}, "Sơ đồ worker"), el("p", { class: "sub", id: "map-sum" })),
-        el("div", { class: "legend" }, [["active", "Đang chạy"], ["recent", "Vừa xong"], ["error", "Lỗi / nguội"], ["fb", "Chuyển agent"]]
+        el("div", { class: "grow" }, el("h2", {}, T("Sơ đồ worker")), el("p", { class: "sub", id: "map-sum" })),
+        el("div", { class: "legend" }, [["active", T("Đang chạy")], ["recent", T("Vừa xong")], ["error", T("Lỗi / nguội")], ["fb", T("Chuyển agent")]]
           .map(([k, t]) => el("span", {}, el("i", { class: "l-" + k, "aria-hidden": "true" }), t)))),
       topo),
     el("div", { id: "map-side", hidden: true })));
@@ -907,7 +975,7 @@ function renderMap() {
   const sig = JSON.stringify([states, fb.map(x => x.a + x.b + x.tips.length), modelsMode, mapSel, S.running.map(r => r.agent + r.model), S.usage, S.resumable]);
   if (sig === mapSig) return tick();
   mapSig = sig;
-  $("map-sum").textContent = S.running.length + " đang chạy · " + nErr + " lỗi";
+  $("map-sum").textContent = S.running.length + T(" đang chạy · ") + nErr + T(" lỗi");
   const W = agents.length * (NW + GAP) - GAP, ox = (W - NW) / 2;
   const x0 = a => agents.indexOf(a) * (NW + GAP);
   const show = a => modelsMode === "on" || (modelsMode === "auto" && (states[a].s === "active" || a === mapSel));
@@ -928,14 +996,14 @@ function renderMap() {
       sv("text", { class: "t", x: x + 16, y: ROW + 25 }, cut(a, 18)),
       sv("circle", { class: "dot-s", cx: x + NW - 18, cy: ROW + 20, r: 5 }), sub));
     if (!show(a)) continue;
-    const ms = modelsOf(a), runM = S.running.filter(r => r.agent === a).map(r => r.model || "mặc định");
+    const ms = modelsOf(a), runM = S.running.filter(r => r.agent === a).map(r => r.model || T("mặc định"));
     const list = ms.length > 6 ? [...ms.slice(0, 5), "+" + (ms.length - 5) + " model"] : ms;
     if (list.length) chips.push(sv("line", { class: "stem", x1: cx, y1: ROW + NH, x2: cx, y2: ROW + NH + 14 }));
     list.forEach((m, j) => {
-      const y = ROW + NH + 14 + j * CHIP, cool = (S.cooling || {})[a + "|" + (m === "mặc định" ? "" : m)];
+      const y = ROW + NH + 14 + j * CHIP, cool = (S.cooling || {})[a + "|" + (m === T("mặc định") ? "" : m)];
       const on = runM.includes(m), bad = cool && cool.until > Date.now() / 1000;
       chips.push(sv("g", { class: "m" + (on ? " on" : bad ? " bad" : "") },
-        sv("title", {}, m + (on ? " · đang chạy" : bad ? " · nguội tới " + hhmm(cool.until) : "")),
+        sv("title", {}, m + (on ? T(" · đang chạy") : bad ? T(" · nguội tới ") + hhmm(cool.until) : "")),
         sv("rect", { x: x + 14, y, width: NW - 28, height: 20, rx: 10 }),
         sv("text", { x: cx, y: y + 14, "text-anchor": "middle" }, (on ? "▶ " : bad ? "✗ " : "") + cut(m, 22))));
       bottom = Math.max(bottom, y + 20);
@@ -945,13 +1013,13 @@ function renderMap() {
     if (!agents.includes(f.a) || !agents.includes(f.b)) continue;
     const xa = x0(f.a) + NW * (x0(f.a) < x0(f.b) ? 0.75 : 0.25), xb = x0(f.b) + NW * (x0(f.a) < x0(f.b) ? 0.25 : 0.75);
     const cy = Math.max(NH + 14, ROW - 36 - Math.abs(xb - xa) * 0.12), d = `M${xa} ${ROW} C${xa} ${cy} ${xb} ${cy} ${xb} ${ROW - 2}`;
-    arcs.push(sv("g", {}, sv("title", {}, f.tips.slice(-5).join("\n") + (f.tips.length > 5 ? "\n(" + f.tips.length + " lần trong 24 giờ)" : "")),
+    arcs.push(sv("g", {}, sv("title", {}, f.tips.slice(-5).join("\n") + (f.tips.length > 5 ? "\n(" + f.tips.length + T(" lần trong 24 giờ)") : "")),
       sv("path", { class: "fb", d, "marker-end": "url(#arr)" }), sv("path", { class: "fb-hit", d })));
   }
   const orch = sv("g", { class: "n orch" },
     sv("rect", { class: "box", x: ox, y: 0, width: NW, height: NH, rx: 12 }),
     sv("text", { class: "t", x: ox + 16, y: 25 }, "Claude Code"),
-    sv("text", { class: "s", x: ox + 16, y: 44 }, "orchestrator · " + S.running.length + " đang chạy"));
+    sv("text", { class: "s", x: ox + 16, y: 44 }, "orchestrator · " + S.running.length + T(" đang chạy")));
   const focused = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.agent;
   $("topo-svg").replaceChildren(
     sv("defs", {}, sv("marker", { id: "arr", viewBox: "0 0 10 10", refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" },
@@ -972,58 +1040,58 @@ function renderSide() {
   const a = mapSel, st = agentState(a), d = S.detected[a], u = (S.usage || {})[a] || {};
   const calls = S.log.filter(r => r.agent === a).slice(-5).reverse(), res = (S.resumable || []).filter(r => r.agent === a);
   const kv = (k, ...v) => el("div", { class: "kv" }, el("span", { class: "faint" }, k), el("span", {}, ...v));
-  const use = x => x ? x.calls + " lần · " + short(x.input) + " in / " + short(x.output) + " out" : "–";
-  const login = d ? { ok: "đã đăng nhập", missing: "chưa đăng nhập", unknown: "không kiểm được (CLI không có lệnh)" }[(S.health || {})[a] || d.auth || "unknown"] : "–";
+  const use = x => x ? x.calls + T(" lần · ") + short(x.input) + " in / " + short(x.output) + " out" : "–";
+  const login = d ? { ok: T("đã đăng nhập"), missing: T("chưa đăng nhập"), unknown: T("không kiểm được (CLI không có lệnh)") }[(S.health || {})[a] || d.auth || "unknown"] : "–";
   side.replaceChildren(el("div", { class: "card" },
     el("div", { class: "card-head" }, el("h2", { class: "grow" }, a), el("span", { class: "chip " + STATE_CHIP[st.s] }, STATE_LABEL[st.s]),
-      el("button", { class: "icon-btn x", "aria-label": "Đóng", title: "Đóng", onclick: () => { mapSel = null; mapSig = ""; renderMap(); } }, icon("x"))),
+      el("button", { class: "icon-btn x", "aria-label": T("Đóng"), title: T("Đóng"), onclick: () => { mapSel = null; mapSig = ""; renderMap(); } }, icon("x"))),
     el("div", { class: "side-body" },
-      st.cool ? el("div", { class: "note bad" }, (st.cool.reason === "lỗi liên tiếp" ? "Lỗi liên tiếp" : "Hết quota hoặc lỗi login")
-        + (st.cool.model ? " (" + st.cool.model + ")" : "") + ". Nguội tới " + hhmm(st.cool.until) + ", còn ",
+      st.cool ? el("div", { class: "note bad" }, (st.cool.reason === "lỗi liên tiếp" ? T("Lỗi liên tiếp") : T("Hết quota hoặc lỗi login"))
+        + (st.cool.model ? " (" + st.cool.model + ")" : "") + T(". Nguội tới ") + hhmm(st.cool.until) + T(", còn "),
         el("span", { "data-until": st.cool.until }, clock(st.cool.until - Date.now() / 1000)),
         st.cool.reason !== "lỗi liên tiếp" ? el("div", { class: "faint", style: "margin-top:4px" }, st.cool.reason) : null) : null,
-      d && d.auth === "missing" ? el("div", { class: "note bad" }, "Chưa đăng nhập. Chạy ", el("code", {}, S.login_cmd[a] || a + " login"),
-        " trong terminal rồi bấm Rà lại ở tab Agents.") : null,
-      kv("Trạng thái", st.text, st.until ? el("span", { "data-until": st.until }, clock(st.until - Date.now() / 1000)) : null),
-      kv("Đăng nhập", login),
+      d && d.auth === "missing" ? el("div", { class: "note bad" }, T("Chưa đăng nhập. Chạy "), el("code", {}, S.login_cmd[a] || a + " login"),
+        T(" trong terminal rồi bấm Rà lại ở tab Agents.")) : null,
+      kv(T("Trạng thái"), st.text, st.until ? el("span", { "data-until": st.until }, clock(st.until - Date.now() / 1000)) : null),
+      kv(T("Đăng nhập"), login),
       kv("Model", modelsOf(a).join(", ") || "–"),
-      kv("Hôm nay", use(u.today)), kv("7 ngày", use(u.week)),
-      el("h3", {}, "5 lần gọi gần nhất"),
+      kv(T("Hôm nay"), use(u.today)), kv(T("7 ngày"), use(u.week)),
+      el("h3", {}, T("5 lần gọi gần nhất")),
       calls.length ? el("ul", { class: "calls" }, calls.map(r => el("li", {},
         el("span", { class: "faint" }, (r.ts || "").slice(5, 16).replace("T", " ")),
         el("span", { class: "lbl", title: r.error || "" }, r.label || "–"),
         el("span", { class: "chip " + (r.exit_code === 0 ? "ok" : r.exit_code === 4 ? "warn" : "bad") }, r.exit_code === 0 ? "ok" : "exit " + r.exit_code))))
-        : el("p", { class: "faint" }, "Chưa gọi lần nào."),
-      res.length ? el("h3", {}, "Có thể tiếp tục") : null,
+        : el("p", { class: "faint" }, T("Chưa gọi lần nào.")),
+      res.length ? el("h3", {}, T("Có thể tiếp tục")) : null,
       res.map(r => el("div", { class: "row" }, el("span", { class: "lbl grow", title: r.error || "" }, r.label || (r.ts || "").slice(5, 16).replace("T", " ")),
-        el("button", { class: "btn quiet", title: r.resume, onclick: () => copyResume(r) }, "Chép lệnh"))),
+        el("button", { class: "btn quiet", title: r.resume, onclick: () => copyResume(r) }, T("Chép lệnh")))),
       el("div", { class: "row", style: "margin-top:6px" },
         el("button", { class: "btn ghost", onclick: () => showTab("agents") }, "Tab Agents"),
-        el("button", { class: "btn ghost", onclick: () => showTab("tiers") }, "Thứ tự ưu tiên")))));
+        el("button", { class: "btn ghost", onclick: () => showTab("tiers") }, T("Thứ tự ưu tiên"))))));
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape" && mapSel && !$("map").hidden) { mapSel = null; mapSig = ""; renderMap(); } });
 
 /* agents */
 function agentRow(a) {
   const d = S.detected[a], custom = !!S.custom[a];
-  const tag = custom ? el("span", { class: "chip accent" }, "tự thêm") : null;
-  const del = custom ? el("button", { class: "btn danger", title: "Xoá agent " + a, onclick: async e => {
-    if (!confirm("Xoá agent " + a + "?")) return;
-    await busy(e.currentTarget, async () => { openModels.delete(a); load(await api("/api/custom", { name: a, delete: true }), true); say("Đã xoá " + a + "."); });
-  } }, "Xoá") : null;
+  const tag = custom ? el("span", { class: "chip accent" }, T("tự thêm")) : null;
+  const del = custom ? el("button", { class: "btn danger", title: T("Xoá agent ") + a, onclick: async e => {
+    if (!confirm(T("Xoá agent ") + a + "?")) return;
+    await busy(e.currentTarget, async () => { openModels.delete(a); load(await api("/api/custom", { name: a, delete: true }), true); say(T("Đã xoá ") + a + "."); });
+  } }, T("Xoá")) : null;
   if (!d) return el("div", { class: "item" }, el("div", { class: "agent-row off" },
-    el("span", { class: "dot off" }), el("span", { class: "name" }, a, tag), el("span", { class: "path" }, "không có trên máy"),
+    el("span", { class: "dot off" }), el("span", { class: "name" }, a, tag), el("span", { class: "path" }, T("không có trên máy")),
     el("span", { class: "efforts" }), el("span", { class: "row" }, del)));
   const n = d.models.length, open = openModels.has(a), allow = S.allow[a] || [], openA = openAllow.has(a);
-  const allowBtn = el("button", { class: "btn quiet", "aria-expanded": String(openA), title: "Tool MCP agent được gọi không cần hỏi",
-    onclick: () => { openA ? openAllow.delete(a) : openAllow.add(a); renderAgents(); } }, allow.length + " tool tự duyệt", icon("chev"));
+  const allowBtn = el("button", { class: "btn quiet", "aria-expanded": String(openA), title: T("Tool MCP agent được gọi không cần hỏi"),
+    onclick: () => { openA ? openAllow.delete(a) : openAllow.add(a); renderAgents(); } }, allow.length + T(" tool tự duyệt"), icon("chev"));
   const allowBox = openA ? el("div", { class: "allow-box" },
-    el("label", { class: "sub", for: "allow-" + a }, "Mỗi dòng một tool dạng server/tool (vd context7/resolve-library-id). Chỉ nên thêm tool chỉ đọc."),
+    el("label", { class: "sub", for: "allow-" + a }, T("Mỗi dòng một tool dạng server/tool (vd context7/resolve-library-id). Chỉ nên thêm tool chỉ đọc.")),
     el("textarea", { id: "allow-" + a, rows: 3, spellcheck: "false", class: "mono" }, allow.join("\n")),
     el("div", { class: "row" }, el("button", { class: "btn", onclick: e => busy(e.currentTarget, async () => {
       const lines = $("allow-" + a).value.split("\n").map(x => x.trim()).filter(Boolean);
-      load(await api("/api/allow", { agent: a, allow: lines }), true); say("Đã lưu quyền cho " + a + ".");
-    }) }, "Lưu"))) : null;
+      load(await api("/api/allow", { agent: a, allow: lines }), true); say(T("Đã lưu quyền cho ") + a + ".");
+    }) }, T("Lưu")))) : null;
   const toggle = n ? el("button", { class: "btn quiet", "aria-expanded": String(open), onclick: () => {
     open ? openModels.delete(a) : openModels.add(a); renderAgents();
   } }, n + " model", icon("chev")) : el("span", { class: "chip warn" }, "0 model");
@@ -1032,7 +1100,7 @@ function agentRow(a) {
       el("span", { class: "dot" + (d.error ? " err" : "") }),
       el("span", { class: "name" }, a, tag),
       el("span", { class: "path mono", title: d.bin }, d.bin),
-      el("span", { class: "chips efforts", title: d.efforts ? "Effort" : "Không rà được effort, dùng mặc định" },
+      el("span", { class: "chips efforts", title: d.efforts ? "Effort" : T("Không rà được effort, dùng mặc định") },
         effortsFor(a).map(x => el("span", { class: "chip" + (d.efforts ? "" : " guess") }, x))),
       el("span", { class: "row", style: "flex-wrap:nowrap; gap:2px" }, allowBtn, toggle, del)),
     open || openA || d.error || (d.ping && d.ping !== "ok") ? el("div", { class: "agent-extra" },
@@ -1046,7 +1114,7 @@ function addForm() {
   const f = {};
   const area = (k, label, ph) => el("label", { class: "field" }, label,
     f[k] = el("textarea", { spellcheck: "false", rows: 2, placeholder: ph }));
-  const submit = el("button", { class: "btn", type: "submit" }, icon("plus"), "Thêm agent");
+  const submit = el("button", { class: "btn", type: "submit" }, icon("plus"), T("Thêm agent"));
   const form = el("form", { class: "card", onsubmit: async ev => {
     ev.preventDefault();
     const lines = k => f[k].value.split("\n").map(s => s.trim()).filter(Boolean);
@@ -1058,32 +1126,32 @@ function addForm() {
   } },
     el("div", { class: "add-body" },
       el("div", { class: "add-main" },
-        el("label", { class: "field" }, el("span", {}, "Tên ", el("span", { class: "req", "aria-hidden": "true" }, "*")),
+        el("label", { class: "field" }, el("span", {}, T("Tên "), el("span", { class: "req", "aria-hidden": "true" }, "*")),
           f.name = el("input", { maxlength: 30, spellcheck: "false", autocomplete: "off", required: true, pattern: "[a-z0-9][a-z0-9_\\-]*", placeholder: "mycli",
-            title: "Chữ thường, số, - hoặc _" })),
-        el("label", { class: "field" }, el("span", {}, "Lệnh chạy ", el("span", { class: "req", "aria-hidden": "true" }, "*")),
+            title: T("Chữ thường, số, - hoặc _") })),
+        el("label", { class: "field" }, el("span", {}, T("Lệnh chạy "), el("span", { class: "req", "aria-hidden": "true" }, "*")),
           f.run = el("textarea", { spellcheck: "false", rows: 3, required: true, placeholder: "mycli\n-p\n{brief}" }))),
       el("div", { class: "add-opt" },
-        el("span", { class: "group-label" }, "Tuỳ chọn"),
+        el("span", { class: "group-label" }, T("Tuỳ chọn")),
         el("div", { class: "form-grid" },
-          area("read_only_args", "Chỉ đọc", "--read-only"),
-          area("write_args", "Cho phép ghi", "--allow-write"),
+          area("read_only_args", T("Chỉ đọc"), "--read-only"),
+          area("write_args", T("Cho phép ghi"), "--allow-write"),
           area("model_args", "Model", "--model\n{model}"),
           area("effort_args", "Effort", "--effort\n{effort}"),
-          area("models_cmd", "Lệnh liệt kê model", "mycli\nmodels")))),
+          area("models_cmd", T("Lệnh liệt kê model"), "mycli\nmodels")))),
     el("div", { class: "add-foot" },
-      el("span", { class: "sub" }, "Mỗi dòng một tham số. Kit không kiểm chứng được chế độ chỉ đọc của agent tự thêm."),
+      el("span", { class: "sub" }, T("Mỗi dòng một tham số. Kit không kiểm chứng được chế độ chỉ đọc của agent tự thêm.")),
       submit));
   return el("details", { class: "add", id: "add" },
-    el("summary", { class: "btn ghost" }, icon("plus"), "Thêm agent khác"), form);
+    el("summary", { class: "btn ghost" }, icon("plus"), T("Thêm agent khác")), form);
 }
 
 function renderAgents() {
-  const rescan = el("button", { class: "btn ghost", title: "Rà PATH và danh sách model. Không gọi AI.", onclick: e =>
-    busy(e.currentTarget, async () => { load(await api("/api/probe", {}), true); say("Đã rà lại."); }) }, icon("refresh"), "Rà lại");
+  const rescan = el("button", { class: "btn ghost", title: T("Rà PATH và danh sách model. Không gọi AI."), onclick: e =>
+    busy(e.currentTarget, async () => { load(await api("/api/probe", {}), true); say(T("Đã rà lại.")); }) }, icon("refresh"), T("Rà lại"));
   const form = $("add") || addForm();  // keep a half-filled form across re-renders
   $("agents").replaceChildren(
-    el("div", { class: "toolbar" }, el("h2", {}, Object.keys(S.detected).length + " / " + agentsKnown().length + " agent trên máy"), rescan),
+    el("div", { class: "toolbar" }, el("h2", {}, Object.keys(S.detected).length + " / " + agentsKnown().length + T(" agent trên máy")), rescan),
     el("div", { class: "card list" }, agentsKnown().map(agentRow)),
     form);
 }
@@ -1091,11 +1159,11 @@ function renderAgents() {
 /* tiers */
 function modelControl(r, d) {
   const models = (d && d.models) || [];
-  if (!models.length) return el("input", { value: r[1] || "", placeholder: "model mặc định", "aria-label": "Model", spellcheck: "false",
+  if (!models.length) return el("input", { value: r[1] || "", placeholder: T("model mặc định"), "aria-label": "Model", spellcheck: "false",
     oninput: ev => { r[1] = ev.target.value.trim() || null; dirty = true; showSaveBar(); } });
   const opts = r[1] && !models.includes(r[1]) ? [r[1], ...models] : models;
   return el("select", { "aria-label": "Model", onchange: ev => { r[1] = ev.target.value || null; markDirty(); } },
-    el("option", { value: "" }, "model mặc định"), opts.map(x => el("option", { value: x, selected: x === r[1] }, x)));
+    el("option", { value: "" }, T("model mặc định")), opts.map(x => el("option", { value: x, selected: x === r[1] }, x)));
 }
 function renderTiers() {
   const known = agentsKnown();
@@ -1110,38 +1178,38 @@ function renderTiers() {
       return el("div", { class: "item tier-row" + (d ? "" : " missing") },
         el("span", { class: "rank" }, i + 1),
         el("select", { "aria-label": "Agent", onchange: ev => { r[0] = ev.target.value; r[1] = null; r[2] = null; markDirty(); } },
-          known.map(k => el("option", { value: k, selected: k === a }, k + (S.detected[k] ? "" : " (không có)")))),
+          known.map(k => el("option", { value: k, selected: k === a }, k + (S.detected[k] ? "" : T(" (không có)"))))),
         modelControl(r, d),
         el("select", { "aria-label": "Effort", onchange: ev => { r[2] = ev.target.value || null; markDirty(); } },
-          el("option", { value: "" }, "effort mặc định"), effortsFor(a).map(x => el("option", { value: x, selected: x === e }, x))),
+          el("option", { value: "" }, T("effort mặc định")), effortsFor(a).map(x => el("option", { value: x, selected: x === e }, x))),
         el("div", { class: "moves" },
-          el("button", { class: "icon-btn", "aria-label": "Lên", title: "Lên", disabled: i === 0, onclick: () => move(i, -1) }, icon("up")),
-          el("button", { class: "icon-btn", "aria-label": "Xuống", title: "Xuống", disabled: i === rows.length - 1, onclick: () => move(i, 1) }, icon("down")),
-          el("button", { class: "icon-btn x", "aria-label": "Bỏ dòng", title: "Bỏ dòng", onclick: () => { rows.splice(i, 1); markDirty(); } }, icon("x"))),
-        d ? null : el("div", { class: "warn-text" }, "Không có trên máy, auto sẽ bỏ qua."));
+          el("button", { class: "icon-btn", "aria-label": T("Lên"), title: T("Lên"), disabled: i === 0, onclick: () => move(i, -1) }, icon("up")),
+          el("button", { class: "icon-btn", "aria-label": T("Xuống"), title: T("Xuống"), disabled: i === rows.length - 1, onclick: () => move(i, 1) }, icon("down")),
+          el("button", { class: "icon-btn x", "aria-label": T("Bỏ dòng"), title: T("Bỏ dòng"), onclick: () => { rows.splice(i, 1); markDirty(); } }, icon("x"))),
+        d ? null : el("div", { class: "warn-text" }, T("Không có trên máy, auto sẽ bỏ qua.")));
     });
     return el("div", { class: "card" },
       el("div", { class: "card-head" },
         el("h2", {}, t),
-        el("span", { class: "roles grow", title: roles.join(", ") }, roles.length ? roles.join(", ") : "chưa role nào dùng"),
-        el("button", { class: "btn quiet", onclick: () => { rows.push([known.find(k => S.detected[k]) || known[0], null, null]); markDirty(); } }, icon("plus"), "Thêm")),
-      body.length ? el("div", { class: "list" }, body) : el("p", { class: "empty" }, "Trống: auto sẽ báo lỗi với tier này."));
+        el("span", { class: "roles grow", title: roles.join(", ") }, roles.length ? roles.join(", ") : T("chưa role nào dùng")),
+        el("button", { class: "btn quiet", onclick: () => { rows.push([known.find(k => S.detected[k]) || known[0], null, null]); markDirty(); } }, icon("plus"), T("Thêm"))),
+      body.length ? el("div", { class: "list" }, body) : el("p", { class: "empty" }, T("Trống: auto sẽ báo lỗi với tier này.")));
   });
   $("tiers").replaceChildren(
     el("div", { class: "toolbar" },
-      el("p", { class: "sub" }, "auto thử từ trên xuống, gặp lỗi quota hoặc login thì sang dòng kế."),
-      S.tiers ? el("button", { class: "btn quiet", title: "Bỏ danh sách đã sửa, dùng thứ tự rà được", onclick: async e => {
-        if (!confirm("Bỏ danh sách đã sửa và về mặc định?")) return;
-        await busy(e.currentTarget, async () => { dirty = false; load(await api("/api/tiers", { tiers: null })); say("Đã về mặc định."); });
-      } }, icon("undo"), "Về mặc định") : null),
+      el("p", { class: "sub" }, T("auto thử từ trên xuống, gặp lỗi quota hoặc login thì sang dòng kế.")),
+      S.tiers ? el("button", { class: "btn quiet", title: T("Bỏ danh sách đã sửa, dùng thứ tự rà được"), onclick: async e => {
+        if (!confirm(T("Bỏ danh sách đã sửa và về mặc định?"))) return;
+        await busy(e.currentTarget, async () => { dirty = false; load(await api("/api/tiers", { tiers: null })); say(T("Đã về mặc định.")); });
+      } }, icon("undo"), T("Về mặc định")) : null),
     ...blocks,
     el("div", { class: "savebar", id: "savebar", hidden: !dirty },
-      el("span", { class: "sub" }, "Chưa lưu"),
+      el("span", { class: "sub" }, T("Chưa lưu")),
       el("div", { class: "row" },
-        el("button", { class: "btn quiet", onclick: () => { draft = saved(); dirty = false; renderTiers(); } }, "Huỷ"),
+        el("button", { class: "btn quiet", onclick: () => { draft = saved(); dirty = false; renderTiers(); } }, T("Huỷ")),
         el("button", { class: "btn", onclick: e => busy(e.currentTarget, async () => {
-          const st = await api("/api/tiers", { tiers: draft }); dirty = false; load(st); say("Đã lưu.");
-        }) }, "Lưu"))));
+          const st = await api("/api/tiers", { tiers: draft }); dirty = false; load(st); say(T("Đã lưu."));
+        }) }, T("Lưu")))));
 }
 
 /* log */
@@ -1156,8 +1224,8 @@ function renderLog() {
   if (!labels.includes(logFilter)) logFilter = "";
   const L = logFilter ? S.log.filter(r => r.label === logFilter) : S.log;
   if (!L.length) {
-    $("log").replaceChildren(el("div", { class: "card empty" }, el("h2", {}, "Chưa có lần gọi nào"),
-      el("p", { class: "sub", style: "margin-top:4px" }, "delegate.py ghi mỗi lần gọi vào ", el("code", {}, ".handoff/log.jsonl"), ".")));
+    $("log").replaceChildren(el("div", { class: "card empty" }, el("h2", {}, T("Chưa có lần gọi nào")),
+      el("p", { class: "sub", style: "margin-top:4px" }, T("delegate.py ghi mỗi lần gọi vào "), el("code", {}, ".handoff/log.jsonl"), ".")));
     return;
   }
   let tin = 0, tout = 0, secs = 0, credits = 0;
@@ -1165,12 +1233,12 @@ function renderLog() {
   const errs = L.filter(failedRun).length;
   const stat = (v, label, cls) => el("div", { class: "stat" + (cls ? " " + cls : "") }, el("b", {}, v), el("span", {}, label));
   const stats = el("div", { class: "stats" },
-    stat(fmt(L.length), "lần gọi"),
-    errs ? stat(fmt(errs), "lỗi", "bad") : null,
+    stat(fmt(L.length), T("lần gọi")),
+    errs ? stat(fmt(errs), T("lỗi"), "bad") : null,
     el("div", { class: "stat", title: fmt(tin) + " input, " + fmt(tout) + " output" }, el("b", {}, short(tin + tout)),
       el("span", {}, "tokens (" + short(tin) + " input / " + short(tout) + " output)")),
     credits ? stat(credits.toFixed(2), "credits") : null,
-    stat(dur(secs), "tổng, " + (secs / L.length).toFixed(1) + " giây/lần"));
+    stat(dur(secs), T("tổng, ") + (secs / L.length).toFixed(1) + T(" giây/lần")));
 
   const groupBy = key => {
     const g = {};
@@ -1185,9 +1253,9 @@ function renderLog() {
     const max = Math.max(1, ...rows.map(([, x]) => x.t));
     return el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", {}, title)),
       el("div", { class: "table-wrap" }, el("table", {},
-        el("thead", {}, el("tr", {}, el("th", {}, ""), el("th", { class: "num" }, "Lần"), el("th", { class: "num" }, "Giây TB"), el("th", { class: "num" }, "Tokens"))),
+        el("thead", {}, el("tr", {}, el("th", {}, ""), el("th", { class: "num" }, T("Lần")), el("th", { class: "num" }, T("Giây TB")), el("th", { class: "num" }, "Tokens"))),
         el("tbody", {}, rows.map(([k, x]) => el("tr", {},
-          el("td", {}, k, x.err ? el("span", { class: "chip bad", style: "margin-left:6px" }, x.err + " lỗi") : null),
+          el("td", {}, k, x.err ? el("span", { class: "chip bad", style: "margin-left:6px" }, x.err + T(" lỗi")) : null),
           el("td", { class: "num" }, x.n),
           el("td", { class: "num" }, (x.s / x.n).toFixed(1)),
           el("td", { class: "num" }, x.cr ? x.cr.toFixed(2) + " credits" :
@@ -1198,38 +1266,38 @@ function renderLog() {
     const row = el("tr", {},
       el("td", { class: "when", title: r.ts || "" }, (r.ts || "").replace("T", " ").slice(0, 16)),
       el("td", { class: r.label ? "" : "faint" }, r.label || "–",
-        r.review_of ? el("span", { class: "chip accent", style: "margin-left:6px" }, "review của " + r.review_of) : null),
+        r.review_of ? el("span", { class: "chip accent", style: "margin-left:6px" }, T("review của ") + r.review_of) : null),
       el("td", {}, el("strong", {}, r.agent), r.tries > 1 ? el("span", { class: "chip warn", style: "margin-left:6px",
-        title: (r.failed || []).map(f => f.agent + " " + (f.model || "") + ": " + f.error).join("\n") }, "lần " + r.tries) : null),
-      el("td", { class: r.model ? "mono" : "faint" }, r.model || "mặc định"),
+        title: (r.failed || []).map(f => f.agent + " " + (f.model || "") + ": " + f.error).join("\n") }, T("lần ") + r.tries) : null),
+      el("td", { class: r.model ? "mono" : "faint" }, r.model || T("mặc định")),
       el("td", { class: r.effort ? "" : "faint" }, r.effort || "–"),
       el("td", { class: r.role ? "" : "faint" }, r.role || "–"),
       el("td", { class: "num" }, r.seconds),
       el("td", { class: "num" }, tok(r.tokens)),
       el("td", { class: "chips" }, failedRun(r) ? el("span", { class: "chip bad" }, "exit " + r.exit_code) : r.exit_code ? null : el("span", { class: "chip ok" }, "ok"),
         r.gate ? el("span", { class: "chip " + (r.gate === "pass" ? "ok" : "bad") }, "gate " + r.gate) : null,
-        r.needs ? el("span", { class: "chip warn", title: r.needs.join("\n") }, "chờ duyệt / hỏi lại") : null,
-        r.session && (S.resumable || []).some(x => x.session === r.session) ? el("span", { class: "chip warn", title: "Agent đã hết nguội: chép lệnh Mở phiên để làm tiếp" }, "có thể tiếp tục") : null,
-        r.transcript ? el("button", { class: "btn quiet", onclick: () => { logView = r; renderLog(); scrollTo(0, 0); } }, "Xem") : null,
-        r.resume ? el("button", { class: "btn quiet", title: "Chép lệnh mở lại phiên này trong CLI gốc. Mở lại là tiếp tục cuộc trò chuyện: gõ gì worker sẽ làm tiếp.",
-          onclick: () => copyResume(r) }, "Mở phiên") : null));
+        r.needs ? el("span", { class: "chip warn", title: r.needs.join("\n") }, T("chờ duyệt / hỏi lại")) : null,
+        r.session && (S.resumable || []).some(x => x.session === r.session) ? el("span", { class: "chip warn", title: T("Agent đã hết nguội: chép lệnh Mở phiên để làm tiếp") }, T("có thể tiếp tục")) : null,
+        r.transcript ? el("button", { class: "btn quiet", onclick: () => { logView = r; renderLog(); scrollTo(0, 0); } }, T("Xem")) : null,
+        r.resume ? el("button", { class: "btn quiet", title: T("Chép lệnh mở lại phiên này trong CLI gốc. Mở lại là tiếp tục cuộc trò chuyện: gõ gì worker sẽ làm tiếp."),
+          onclick: () => copyResume(r) }, T("Mở phiên")) : null));
     return r.error ? [row, el("tr", { class: "err-detail" }, el("td", { colspan: 9 }, r.error))] : [row];
   });
-  const filter = labels.length ? el("label", { class: "sub" }, "Lọc theo việc ",
+  const filter = labels.length ? el("label", { class: "sub" }, T("Lọc theo việc "),
     el("select", { onchange: e => { logFilter = e.target.value; renderLog(); } },
-      el("option", { value: "" }, "Tất cả"), labels.map(l => el("option", { value: l, selected: l === logFilter }, l)))) : null;
+      el("option", { value: "" }, T("Tất cả")), labels.map(l => el("option", { value: l, selected: l === logFilter }, l)))) : null;
   const view = logView ? el("div", { class: "card" },
-    el("div", { class: "card-head" }, el("h2", {}, "Phiên " + logView.agent + (logView.label ? " · " + logView.label : "")),
+    el("div", { class: "card-head" }, el("h2", {}, T("Phiên ") + logView.agent + (logView.label ? " · " + logView.label : "")),
       el("span", { class: "faint grow" }, (logView.ts || "").replace("T", " ")),
-      logView.resume ? el("button", { class: "btn quiet", onclick: () => copyResume(logView) }, "Mở phiên") : null,
-      el("button", { class: "icon-btn x", "aria-label": "Đóng", title: "Đóng", onclick: () => { logView = null; renderLog(); } }, icon("x"))),
+      logView.resume ? el("button", { class: "btn quiet", onclick: () => copyResume(logView) }, T("Mở phiên")) : null,
+      el("button", { class: "icon-btn x", "aria-label": T("Đóng"), title: T("Đóng"), onclick: () => { logView = null; renderLog(); } }, icon("x"))),
     actBox("act-log")) : null;
   $("log").replaceChildren(view || "", filter || "", stats,
-    el("div", { class: "two" }, table("Theo agent / model", groupBy(r => r.agent + " · " + (r.model || "mặc định"))),
-      table("Theo role", groupBy(r => r.role || "(không role)"))),
-    el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", {}, "Gần nhất"), el("span", { class: "faint" }, Math.min(50, L.length) + " lần")),
+    el("div", { class: "two" }, table(T("Theo agent / model"), groupBy(r => r.agent + " · " + (r.model || T("mặc định")))),
+      table(T("Theo role"), groupBy(r => r.role || T("(không role)")))),
+    el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", {}, T("Gần nhất")), el("span", { class: "faint" }, Math.min(50, L.length) + T(" lần"))),
       el("div", { class: "table-wrap" }, el("table", {},
-        el("thead", {}, el("tr", {}, ["Lúc", "Việc", "Agent", "Model", "Effort", "Role", "Giây", "Input / output", ""]
+        el("thead", {}, el("tr", {}, [T("Lúc"), T("Việc"), "Agent", "Model", "Effort", "Role", T("Giây"), "Input / output", ""]
           .map((h, i) => el("th", { class: i === 6 || i === 7 ? "num" : null }, h)))),
         el("tbody", {}, recent)))));
   if (logView) loadAct("act-log", "file=" + encodeURIComponent(logView.transcript));
