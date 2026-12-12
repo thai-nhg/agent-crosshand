@@ -1,6 +1,6 @@
 [project]
 name = "agent-crosshand"
-version = "1.0.0"
+version = "1.0.1"
 description = "Let your main coding agent (Claude Code, Codex, agy, ...) hand work to other agent CLIs (codex, agy, kiro, copilot) as headless workers"
 readme = "README.md"
 license = "MIT"

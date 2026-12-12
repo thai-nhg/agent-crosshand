@@ -1,7 +1,7 @@
 ---
 name: agent-crosshand
 description: Hand work from your main coding agent (Claude Code, Codex, Antigravity) to other agent CLIs running headless - Codex, Antigravity agy, Kiro, Copilot or a custom CLI - for reviews, planning, codebase reading and second opinions. Installs the agent-crosshand kit into a project, then dispatches with delegate.py (auto agent choice, quota fallback, sessions, gate and review). Use when the user asks to set up agent-crosshand, delegate or offload a task to another agent, get an independent review, or run several agents in parallel.
-version: 1.0.0
+version: 1.0.1
 ---
 
 # agent-crosshand
