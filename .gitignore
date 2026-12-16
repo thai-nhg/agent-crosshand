@@ -71,3 +71,5 @@ temp/
 
 # Browser automation output (Playwright MCP screenshots/snapshots)
 .playwright-mcp/
+Obsidian-Vault/
+thai-nhg/

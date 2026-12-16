@@ -1,6 +1,8 @@
 ---
 name: ach
 description: agent-crosshand commands - "ach overview" (text summary of agents, tier lists, recent calls), "ach panel" (open the local panel page), "ach probe" (rescan agent CLIs). Use only when the user asks for ach overview, panel or probe.
+metadata:
+  internal: true
 ---
 
 # ach
