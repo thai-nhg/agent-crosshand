@@ -17,7 +17,7 @@ A kit that lets your main coding agent (Claude Code, Codex, Antigravity, …) ha
 </p>
 
 <p align="center">
-  <a href="#demo">Demo</a> · <a href="#layout">Layout</a> · <a href="#quick-start-let-your-agent-set-it-up">Quick start</a> · <a href="#install-with-uv-global-recommended">Install with uv</a> · <a href="#manual-install-clone">Manual install</a> · <a href="#usage">Usage</a> · <a href="#automatic-agent-choice-auto-and-the-panel">auto and the panel</a> · <a href="#requirements">Requirements</a> · <a href="#license">License</a>
+  <a href="#demo">Demo</a> · <a href="#layout">Layout</a> · <a href="#quick-start-npx">Quick start</a> · <a href="#install-with-uv">Install with uv</a> · <a href="#usage">Usage</a> · <a href="#automatic-agent-choice-auto-and-the-panel">auto and the panel</a> · <a href="#requirements">Requirements</a> · <a href="#license">License</a>
 </p>
 
 ## Demo
@@ -47,15 +47,14 @@ assets/                 Logo and demo images used in the README
 tests/                  Tests for delegate.py and install.py (no real worker calls)
 ```
 
-## Quick start (let your agent set it up)
+## Quick start (npx)
 
-1. Clone the kit: `git clone https://github.com/thai-nhg/agent-crosshand.git`
-2. Open your agent (Claude Code, Codex, ...) in the cloned folder.
-3. Tell it: **"Set up this kit for the project `<project-path>`"**.
+1. Install the skill ([skills.sh](https://skills.sh/thai-nhg/agent-crosshand)): `npx skills add thai-nhg/agent-crosshand` (add `-g` to install it globally for every project)
+2. Open your agent (Claude Code, Codex, ...) in your project and tell it: **"Set up agent-crosshand for this project"**.
 
-The agent reads `AGENTS.md`, which points it to `SETUP.md`. It then checks the CLIs, installs the kit into the project, adds the allow rules, fills in the Project section of `AGENTS.md` and tries each worker. The repo ships no `.claude/` or `.handoff/`; those folders are created in the project at install time.
+The skill checks `uv` and the worker CLIs, runs the uv install below, adds the allow rules, fills in the Project section of `AGENTS.md` and tries each worker. The `.claude/` and `.handoff/` folders are created in your project at install time.
 
-## Install with uv (global, recommended)
+## Install with uv
 
 ```bash
 uv tool install agent-crosshand
@@ -73,29 +72,11 @@ To run it once without installing, from the project's root folder:
 uvx agent-crosshand install
 ```
 
-- `agent-crosshand` is on PATH in every folder; no clone needed. `agent-crosshand version` prints the version and commit.
+- `agent-crosshand` is on PATH in every folder. `agent-crosshand version` prints the version and commit.
 - Update, from the project's root folder: `agent-crosshand upgrade` (= `uv tool upgrade agent-crosshand`, then reinstall into the project). On Windows the command exits right away and the upgrade carries on after it, because Windows locks the running `agent-crosshand.exe`.
-- Self-refresh: every install writes `.claude/crosshand-version.json`. When `delegate.py` or the panel runs in the project and finds that the `agent-crosshand` on the machine differs from the copied one (checked at most once an hour), it runs `agent-crosshand install <project> --quiet` and prints one `[kit] .claude/ …` line. That run still uses the old code; the next one uses the new code. Projects installed from a clone do not self-refresh.
-- Update notice: `/ach-overview` and the panel footer print one line when a newer version than the copied one exists: installs from git/clone compare the commit with GitHub (`git ls-remote`), installs from PyPI compare the version with PyPI. The result is cached for a day in `~/.agent-crosshand/update.json`; offline, it stays silent.
+- Self-refresh: every install writes `.claude/crosshand-version.json`. When `delegate.py` or the panel runs in the project and finds that the `agent-crosshand` on the machine differs from the copied one (checked at most once an hour), it runs `agent-crosshand install <project> --quiet` and prints one `[kit] .claude/ …` line. That run still uses the old code; the next one uses the new code.
+- Update notice: `/ach-overview` and the panel footer print one line when a newer version than the copied one exists: installs from git compare the commit with GitHub (`git ls-remote`), installs from PyPI compare the version with PyPI. The result is cached for a day in `~/.agent-crosshand/update.json`; offline, it stays silent.
 - Release (maintainers): bump `version` in `pyproject.toml`, commit, then `git tag vX.Y.Z && git push origin vX.Y.Z`. The `.github/workflows/release.yml` workflow runs the tests, builds, test-installs, publishes to PyPI (Trusted Publishing, no stored token) and creates a GitHub Release. The tag must match the version; PyPI does not accept the same version twice.
-
-## Manual install (clone)
-
-1. Clone the kit to a fixed place (once for all projects):
-
-   ```powershell
-   git clone https://github.com/thai-nhg/agent-crosshand.git D:\agent-crosshand
-   ```
-
-2. Install it into a project, from the project's root folder:
-
-   ```powershell
-   uv run D:\agent-crosshand\scripts\install.py .    # from another folder: replace . with <project-path>
-   ```
-
-3. Claude Code only: add the printed rule to `.claude/settings.json` in the project (see below).
-
-Update the kit: `git -C D:\agent-crosshand pull`, then run step 2 again. Re-running is safe: `delegate.py` and the role files are overwritten with the new version, while the project's `AGENTS.md`, `CLAUDE.md` and `STATE.md` are kept.
 
 What install does: copies `delegate.py` and `crosshand/` into `<project>/.claude/`, creates `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`) and `.handoff/STATE.md` if missing (if `AGENTS.md` exists, it only appends the Dispatch section), and adds `.handoff/` to the project's `.gitignore`. It does not touch `settings.json`; in Claude Code, add the printed rule yourself:
 

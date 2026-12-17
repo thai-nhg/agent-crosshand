@@ -17,7 +17,7 @@ Kit để agent chính của bạn (Claude Code, Codex, Antigravity, …) giao v
 </p>
 
 <p align="center">
-  <a href="#demo">Demo</a> · <a href="#cấu-trúc">Cấu trúc</a> · <a href="#bắt-đầu-nhanh-để-agent-tự-setup">Bắt đầu nhanh</a> · <a href="#cài-bằng-uv-global-khuyên-dùng">Cài bằng uv</a> · <a href="#cài-thủ-công-clone">Cài thủ công</a> · <a href="#dùng">Dùng</a> · <a href="#chọn-agent-tự-động-auto-và-panel">auto và panel</a> · <a href="#yêu-cầu">Yêu cầu</a> · <a href="#license">License</a>
+  <a href="#demo">Demo</a> · <a href="#cấu-trúc">Cấu trúc</a> · <a href="#bắt-đầu-nhanh-npx">Bắt đầu nhanh</a> · <a href="#cài-bằng-uv">Cài bằng uv</a> · <a href="#dùng">Dùng</a> · <a href="#chọn-agent-tự-động-auto-và-panel">auto và panel</a> · <a href="#yêu-cầu">Yêu cầu</a> · <a href="#license">License</a>
 </p>
 
 ## Demo
@@ -47,15 +47,14 @@ assets/                 Logo và ảnh demo dùng trong README
 tests/                  Test cho delegate.py và install.py (không gọi worker thật)
 ```
 
-## Bắt đầu nhanh (để agent tự setup)
+## Bắt đầu nhanh (npx)
 
-1. Clone kit về: `git clone https://github.com/thai-nhg/agent-crosshand.git`
-2. Mở agent của bạn (Claude Code, Codex, ...) trong thư mục kit vừa clone.
-3. Nói với agent: **"Setup kit này cho dự án `<đường-dẫn-dự-án>`"**.
+1. Cài skill ([skills.sh](https://skills.sh/thai-nhg/agent-crosshand)): `npx skills add thai-nhg/agent-crosshand` (thêm `-g` để cài global cho mọi dự án)
+2. Mở agent của bạn (Claude Code, Codex, ...) trong dự án và nói: **"Setup agent-crosshand cho dự án này"**.
 
-Agent đọc `AGENTS.md` và được trỏ sang `SETUP.md`. Sau đó nó tự kiểm tra các CLI, cài kit vào dự án, thêm rule cho phép, điền mục Project trong `AGENTS.md` và chạy thử từng worker. Repo không chứa sẵn `.claude/` hay `.handoff/`; các thư mục này được tạo trong dự án lúc cài.
+Skill kiểm tra `uv` và các CLI worker, chạy lệnh cài bằng uv ở dưới, thêm rule cho phép, điền mục Project trong `AGENTS.md` và chạy thử từng worker. Thư mục `.claude/` và `.handoff/` được tạo trong dự án lúc cài.
 
-## Cài bằng uv (global, khuyên dùng)
+## Cài bằng uv
 
 ```bash
 uv tool install agent-crosshand
@@ -73,29 +72,11 @@ Chạy một lần không cần cài, ở thư mục gốc của dự án:
 uvx agent-crosshand install
 ```
 
-- `agent-crosshand` có trên PATH ở mọi thư mục; không cần clone. `agent-crosshand version` in phiên bản và commit.
+- `agent-crosshand` có trên PATH ở mọi thư mục. `agent-crosshand version` in phiên bản và commit.
 - Cập nhật, chạy ở thư mục gốc của dự án: `agent-crosshand upgrade` (= `uv tool upgrade agent-crosshand` rồi cài lại vào dự án). Trên Windows lệnh thoát ngay và việc nâng cấp chạy tiếp sau đó, vì Windows khoá file `agent-crosshand.exe` đang chạy.
-- Tự chép lại: mỗi lần cài ghi `.claude/crosshand-version.json`. Khi `delegate.py` hoặc panel chạy trong dự án và thấy bản `agent-crosshand` trên máy khác bản đã chép (kiểm tối đa 1 lần/giờ), nó tự chạy `agent-crosshand install <dự-án> --quiet` và in một dòng `[kit] .claude/ cập nhật …`. Lần chạy đó vẫn dùng code cũ, lần sau dùng code mới. Dự án cài từ clone thì không tự chép.
-- Báo bản mới: `/ach-overview` và chân trang panel in một dòng khi có bản mới hơn bản đã chép: cài từ git/clone thì so commit với GitHub (`git ls-remote`), cài từ PyPI thì so version với PyPI. Kết quả lưu 1 ngày trong `~/.agent-crosshand/update.json`; mất mạng thì im lặng.
+- Tự chép lại: mỗi lần cài ghi `.claude/crosshand-version.json`. Khi `delegate.py` hoặc panel chạy trong dự án và thấy bản `agent-crosshand` trên máy khác bản đã chép (kiểm tối đa 1 lần/giờ), nó tự chạy `agent-crosshand install <dự-án> --quiet` và in một dòng `[kit] .claude/ cập nhật …`. Lần chạy đó vẫn dùng code cũ, lần sau dùng code mới.
+- Báo bản mới: `/ach-overview` và chân trang panel in một dòng khi có bản mới hơn bản đã chép: cài từ git thì so commit với GitHub (`git ls-remote`), cài từ PyPI thì so version với PyPI. Kết quả lưu 1 ngày trong `~/.agent-crosshand/update.json`; mất mạng thì im lặng.
 - Phát hành (người bảo trì): tăng `version` trong `pyproject.toml`, commit, rồi `git tag vX.Y.Z && git push origin vX.Y.Z`. Workflow `.github/workflows/release.yml` chạy test, build, thử cài, đăng PyPI (Trusted Publishing, không lưu token) và tạo GitHub Release. Tag phải khớp version, PyPI không cho đăng lại cùng một version.
-
-## Cài thủ công (clone)
-
-1. Clone kit về một chỗ cố định (một lần cho mọi dự án):
-
-   ```powershell
-   git clone https://github.com/thai-nhg/agent-crosshand.git D:\agent-crosshand
-   ```
-
-2. Cài vào dự án, chạy ở thư mục gốc của dự án:
-
-   ```powershell
-   uv run D:\agent-crosshand\scripts\install.py .    # từ thư mục khác: thay . bằng <đường-dẫn-dự-án>
-   ```
-
-3. Chỉ với Claude Code: thêm rule được in ra vào `.claude/settings.json` của dự án (xem bên dưới).
-
-Cập nhật kit: `git -C D:\agent-crosshand pull` rồi chạy lại lệnh ở bước 2. Lệnh này chạy lại nhiều lần cũng an toàn: `delegate.py` và các file vai trò được ghi đè bằng bản mới, còn `AGENTS.md`, `CLAUDE.md` và `STATE.md` của dự án thì giữ nguyên.
 
 Lệnh cài: copy `delegate.py` và `crosshand/` vào `<dự-án>/.claude/`, tạo `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`) và `.handoff/STATE.md` nếu chưa có (nếu đã có `AGENTS.md` thì chỉ nối mục Dispatch), và thêm `.handoff/` vào `.gitignore` của dự án. Nó không sửa `settings.json`; với Claude Code, hãy tự thêm rule được in ra:
 
