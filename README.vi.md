@@ -49,28 +49,25 @@ tests/                  Test cho delegate.py và install.py (không gọi worker
 
 ## Bắt đầu nhanh (npx)
 
-1. Cài skill ([skills.sh](https://skills.sh/thai-nhg/agent-crosshand)): `npx skills add thai-nhg/agent-crosshand` (thêm `-g` để cài global cho mọi dự án)
-2. Mở agent của bạn (Claude Code, Codex, ...) trong dự án và nói: **"Setup agent-crosshand cho dự án này"**.
+Cài skill từ [skills.sh](https://skills.sh/thai-nhg/agent-crosshand):
+
+```bash
+npx skills add thai-nhg/agent-crosshand -g   # global: mọi dự án
+npx skills add thai-nhg/agent-crosshand      # local: chỉ dự án này
+```
+
+Sau đó mở agent của bạn (Claude Code, Codex, ...) trong dự án và nói: **"Setup agent-crosshand cho dự án này"**.
 
 Skill kiểm tra `uv` và các CLI worker, chạy lệnh cài bằng uv ở dưới, thêm rule cho phép, điền mục Project trong `AGENTS.md` và chạy thử từng worker. Thư mục `.claude/` và `.handoff/` được tạo trong dự án lúc cài.
 
 ## Cài bằng uv
 
 ```bash
-uv tool install agent-crosshand
+uv tool install agent-crosshand   # global: một lần cho cả máy
+agent-crosshand install           # local: chạy ở thư mục gốc của dự án
 ```
 
-Sau đó cài kit vào dự án, chạy ở thư mục gốc của dự án:
-
-```bash
-agent-crosshand install    # từ thư mục khác: agent-crosshand install <đường-dẫn-dự-án>
-```
-
-Chạy một lần không cần cài, ở thư mục gốc của dự án:
-
-```bash
-uvx agent-crosshand install
-```
+Từ thư mục khác: `agent-crosshand install <đường-dẫn-dự-án>`.
 
 - `agent-crosshand` có trên PATH ở mọi thư mục. `agent-crosshand version` in phiên bản và commit.
 - Cập nhật, chạy ở thư mục gốc của dự án: `agent-crosshand upgrade` (= `uv tool upgrade agent-crosshand` rồi cài lại vào dự án). Trên Windows lệnh thoát ngay và việc nâng cấp chạy tiếp sau đó, vì Windows khoá file `agent-crosshand.exe` đang chạy.

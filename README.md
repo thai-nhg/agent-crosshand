@@ -49,28 +49,25 @@ tests/                  Tests for delegate.py and install.py (no real worker cal
 
 ## Quick start (npx)
 
-1. Install the skill ([skills.sh](https://skills.sh/thai-nhg/agent-crosshand)): `npx skills add thai-nhg/agent-crosshand` (add `-g` to install it globally for every project)
-2. Open your agent (Claude Code, Codex, ...) in your project and tell it: **"Set up agent-crosshand for this project"**.
+Install the skill from [skills.sh](https://skills.sh/thai-nhg/agent-crosshand):
+
+```bash
+npx skills add thai-nhg/agent-crosshand -g   # global: every project
+npx skills add thai-nhg/agent-crosshand      # local: this project only
+```
+
+Then open your agent (Claude Code, Codex, ...) in your project and tell it: **"Set up agent-crosshand for this project"**.
 
 The skill checks `uv` and the worker CLIs, runs the uv install below, adds the allow rules, fills in the Project section of `AGENTS.md` and tries each worker. The `.claude/` and `.handoff/` folders are created in your project at install time.
 
 ## Install with uv
 
 ```bash
-uv tool install agent-crosshand
+uv tool install agent-crosshand   # global: once per machine
+agent-crosshand install           # local: run in the project's root folder
 ```
 
-Then install the kit into a project, from the project's root folder:
-
-```bash
-agent-crosshand install    # from another folder: agent-crosshand install <project-path>
-```
-
-To run it once without installing, from the project's root folder:
-
-```bash
-uvx agent-crosshand install
-```
+From another folder: `agent-crosshand install <project-path>`.
 
 - `agent-crosshand` is on PATH in every folder. `agent-crosshand version` prints the version and commit.
 - Update, from the project's root folder: `agent-crosshand upgrade` (= `uv tool upgrade agent-crosshand`, then reinstall into the project). On Windows the command exits right away and the upgrade carries on after it, because Windows locks the running `agent-crosshand.exe`.
