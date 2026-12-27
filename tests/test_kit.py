@@ -104,7 +104,7 @@ class BuildCmd(unittest.TestCase):
         self.assertEqual(c[:4], ["codex", "exec", "resume", "s"])
         self.assertIn('sandbox_mode="read-only"', c)
         self.assertIn('model_reasoning_effort="low"', c)
-        self.assertEqual(c[-1], "x")
+        self.assertEqual(c[-1], "-")  # the brief goes in through stdin
         self.assertIn("--sandbox", b("codex", "x", write=True, out="o"))
         k = b("kiro", "x", session="s", effort="xhigh")
         self.assertIn("--resume-id", k)
@@ -121,9 +121,9 @@ class Approvals(unittest.TestCase):
         b, allow = delegate.build_cmd, ["context7/resolve-library-id"]
         a = b("agy", "x", allow=allow)
         self.assertEqual(json.loads(a[a.index("--settings") + 1]),
-                         {"permissions": {"allow": ["mcp(context7/resolve-library-id)"], "deny": ["write_file(*)"]}})
+                         {"permissions": {"allow": ["mcp(context7/resolve-library-id)"], "deny": ["write_file(*)", "command(*)"]}})
         ro = b("agy", "x")  # plan mode alone still writes files
-        self.assertEqual(json.loads(ro[ro.index("--settings") + 1]), {"permissions": {"deny": ["write_file(*)"]}})
+        self.assertEqual(json.loads(ro[ro.index("--settings") + 1]), {"permissions": {"deny": ["write_file(*)", "command(*)"]}})
         self.assertNotIn("--settings", b("agy", "x", write=True))
         self.assertIn("--trust-tools=fs_read,fs_write,@context7/resolve-library-id", b("kiro", "x", write=True, allow=allow))
         self.assertIn('mcp_servers.context7.tools.resolve-library-id.approval_mode="approve"', b("codex", "x", out="o", allow=allow))
@@ -374,7 +374,7 @@ class Install(unittest.TestCase):
             # re-install refreshes role files
             role = proj / ".claude/crosshand/core/reviewer-agent.md"
             role.write_text("stale", encoding="utf-8")
-            py(KIT / "scripts" / "install.py", str(proj))
+            py(KIT / "scripts" / "install.py", str(proj), env={**os.environ, "PATH": ""})
             self.assertNotEqual(role.read_text(encoding="utf-8"), "stale")
 
             # installed delegate.py finds roles under .claude/crosshand
@@ -651,7 +651,7 @@ class Fallback(unittest.TestCase):
         seen = []
         done = json.dumps({"type": "runFinished", "data": {"status": "success", "finalText": "OK"}})
 
-        def fake_run(cmd, timeout, on_line=None):
+        def fake_run(cmd, timeout, on_line=None, stdin=None):
             seen.append(cmd[0])
             out = done if cmd[0] == "kiro-cli" else ""
             return subprocess.CompletedProcess(cmd, 0, out, "")
@@ -686,6 +686,63 @@ class Fallback(unittest.TestCase):
         with mock.patch("delegate.shutil.which", lambda e: e), mock.patch.object(sys, "stdout", out):
             self.assertEqual(delegate.dry_run(args(agent="codex", fallback=True)), 0)
         self.assertIn("2. kiro", out.getvalue())
+
+    GEMINI = ["gemini-helium-high", "gemini-helium-low"]
+    OUT = "Individual quota reached. Resets in 118h14m19s."
+
+    def test_agy_tries_its_other_quota_before_the_next_agent(self):
+        """Plans differ: with models of another family in agy's list, those have their own quota."""
+        rows = {"standard": [["agy", None, "medium"], ["kiro", None, None]]}
+
+        def tries(models, agent="agy", tiers=rows, **kw):
+            cfg = {"detected": {"agy": {"models": models}}, "custom": {}, "tiers": tiers}
+            with mock.patch("delegate.shutil.which", lambda e: e):
+                return [t[:2] for t in delegate.attempts(args(agent=agent, **kw), cfg)[0]]
+        agy, claude, kiro = ("agy", None), ("agy", "claude-x"), ("kiro", None)
+        plan = [*self.GEMINI, "claude-x", "gpt-y"]
+        self.assertEqual(tries(plan), [agy, claude])
+        self.assertEqual(tries(plan, fallback=True), [agy, claude, kiro])
+        self.assertEqual(tries(plan, agent="auto"), [agy, claude, kiro])
+        self.assertEqual(tries(self.GEMINI, fallback=True), [agy, kiro])  # one quota: a second try would be wasted
+        self.assertEqual(tries(plan, model="gemini-helium-low"), [("agy", "gemini-helium-low")])  # the user chose
+        self.assertEqual(tries(plan, session="s1"), [agy])
+        listed = {"standard": [["agy", None, None], ["kiro", None, None], ["agy", "claude-x", None]]}
+        self.assertEqual(tries(plan, agent="auto", tiers=listed), [agy, kiro, claude])  # the user's own order wins
+        with mock.patch.object(delegate, "AGY_FALLBACK_MODEL", "mine"):
+            self.assertEqual(tries(plan), [agy, ("agy", "mine")])
+
+    def agy_run(self, errors, **kw):
+        """dispatch() with an agy that has a Claude model; errors: model -> its error. Returns the result and what was called."""
+        with_config({"detected": {"agy": {"models": [*self.GEMINI, "claude-x"]}, "kiro": {}}, "tiers": {"standard": [["agy", None, "high"], ["kiro", None, None]]}})
+        seen = []
+
+        def fake(agent, brief, a, model=None, *_a, **_k):
+            seen.append((agent, model))
+            return delegate.result(error=errors[model]) if agent == "agy" and model in errors else delegate.result(answer="OK")
+        return self.go(fake, **kw), seen
+
+    def test_agy_one_or_both_quotas_used_up(self):
+        both = {None: self.OUT, "claude-x": self.OUT.replace("118h", "3h")}
+        for kw in ({"agent": "auto"}, {"agent": "agy", "fallback": True}):
+            res, seen = self.agy_run({None: self.OUT}, **kw)
+            self.assertEqual((res["answer"], seen), ("OK", [("agy", None), ("agy", "claude-x")]))
+            res, seen = self.agy_run(both, **kw)
+            self.assertEqual((res["answer"], seen), ("OK", [("agy", None), ("agy", "claude-x"), ("kiro", None)]))
+        res, seen = self.agy_run(both, agent="agy")
+        self.assertEqual((res["rc"], len(seen)), (5, 2))
+        self.assertEqual(res["error"].count("hết nguội lúc"), 2)  # each quota with its own time
+
+    def test_only_a_used_up_quota_leads_to_agys_other_model(self):
+        for error in ("exit 124: timeout after 900s", "please login", "agy not found on PATH"):  # would fail, or wait, once more
+            res, seen = self.agy_run({None: error}, agent="auto")
+            self.assertEqual((res["answer"], seen), ("OK", [("agy", None), ("kiro", None)]), error)
+
+    def test_a_model_the_plan_lost_moves_on(self):
+        gone = 'exit 1: status=ERROR error=invalid model selection (--model "claude-x" --effort ""): model claude-x is not recognized as a known model'
+        res, seen = self.agy_run({None: self.OUT, "claude-x": gone}, agent="agy", fallback=True)
+        self.assertEqual((res["answer"], seen[-1]), ("OK", ("kiro", None)))
+        res, _ = self.agy_run({"typo": gone}, agent="agy", model="typo")
+        self.assertEqual(res["error"], gone)  # the user's own typo: agy's full message, with its list of models
 
     def test_session_only_for_first_agent(self):
         sessions, briefs = [], []
@@ -785,7 +842,7 @@ class Health(unittest.TestCase):
         self.assertIn("cooling   agy until", panel.overview(st))
         self.assertIn("Can resume", panel.overview(st))
 
-    def test_map_follows_this_machine(self):
+    def test_agents_follow_this_machine(self):
         on_path = {"kiro-cli", "codex", "mine"}
         cfg = {**self.cfg, "custom": {"mine": {"run": ["mine", "{brief}"]}}}
         with mock.patch("panel.shutil.which", lambda e: e if e in on_path else None):
@@ -800,11 +857,6 @@ class Health(unittest.TestCase):
         self.assertEqual(who(), None)
         self.assertEqual(who(AI_AGENT="claude-code_2-1-358_agent"), "claude-code")
         self.assertEqual(who(AI_AGENT="claude-code_2-1-358_agent", CODEX_THREAD_ID="x"), "codex")  # codex started inside Claude Code
-        with mock.patch.object(delegate, "caller", return_value="kiro"):
-            self.assertEqual(panel.orchestrator([], []), "kiro")
-            self.assertEqual(panel.orchestrator([], [{"caller": "codex"}, {"agent": "agy"}]), "kiro")  # a line of an older version
-            self.assertEqual(panel.orchestrator([], [{"caller": "codex"}]), "codex")
-            self.assertEqual(panel.orchestrator([{"caller": "a"}, {"caller": "b"}, {"caller": "a"}, {}], [{"caller": "codex"}]), "a + b")
 
 
 class Packaging(unittest.TestCase):

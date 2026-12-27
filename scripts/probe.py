@@ -106,14 +106,20 @@ def probe(ping: bool = False) -> dict:
                 write=False, session=None, timeout=180), None)
             entry["ping"] = "ok" if res["answer"] is not None else res["error"][:300]
         detected[agent] = entry
-    cfg["detected"] = detected
-    delegate.save_config(cfg)
+    with delegate.CONFIG_LOCK:
+        cfg = delegate.load_config()  # again: the scan takes a while, and the user may have saved in the panel meanwhile
+        cfg["detected"] = {a: e for a, e in detected.items() if a in delegate.BUILTIN or a in cfg["custom"]}
+        delegate.save_config(cfg)
     return cfg
 
 
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
-    cfg = probe(ping="--ping" in sys.argv[1:])
+    try:
+        cfg = probe(ping="--ping" in sys.argv[1:])
+    except delegate.ConfigError as e:
+        print(e)
+        return 2
     print(f"Saved {delegate.CONFIG}")
     for agent, e in cfg["detected"].items():
         extra = f"  ERROR: {e['error']}" if e["error"] else ""

@@ -7,7 +7,8 @@ Usage: uv run <path>/delegate.py <auto|agy|codex|kiro|copilot|custom> "<brief>" 
 to the next entry. Custom agents are added there too.
 Runs in the current directory (the project root). The answer ends with a `session: <id>` line;
 pass it back as --session to continue that conversation instead of starting a new one.
-For agy without --model, a quota error is retried once on AGY_FALLBACK_MODEL (separate quota pool).
+For agy without a model, a quota error is retried once on its first model that is not a Gemini one (own quota; only some
+plans have one; found by probe.py) or on AGY_FALLBACK_MODEL. When that quota is used up too, the next agent takes over.
 --role points the worker at a role file (installed: .claude/crosshand/; kit repo: crosshand/).
 --list-roles prints the available role names and files.
 --diff appends the changed files (git diff HEAD + untracked) to the brief, minus secret-looking files.
@@ -18,8 +19,11 @@ Every call appends one line {ts, agent, model, seconds, tokens, ...} to .handoff
 --dry-run prints the agents that would be tried, in order; no AI call, nothing logged.
 auto moves an agent that hit a quota/login error to the end until the reset time the error named, else for
 CROSSHAND_COOLDOWN minutes (default 30; 0 = off). A later success clears it.
-Error kinds: quota/auth/missing move on to the next agent; transient (timeout, 5xx, empty answer) retries the same
-agent once (not after a timeout, nor after it changed files), then moves on; anything else stops (exit 1).
+Error kinds: quota/auth/missing move on to the next agent; so does unsent (a brief too long for a command line, or one
+that cmd.exe would change on its way to a .cmd agent; codex gets its brief on stdin, so any brief fits); transient
+(timeout, 5xx, empty answer) retries the same agent once (not after a timeout, nor after it changed files), then moves
+on; anything else stops (exit 1). A timeout or Ctrl+C stops the worker and every process it started.
+Exit 2 = nothing was run: wrong arguments, another writer holds the lock, or agents.json cannot be read.
 The next agent's brief says what the failed one did and which files it changed (--on-fail keep|revert with --write).
 --fallback: a named agent goes on with the role's tier list (default standard) after such an error.
 Exit 5 = every agent tried is out (quota/login/missing/transient): the text names each and when it cools down.
@@ -33,6 +37,7 @@ While a worker runs, a summary of its output (tools, text) goes to .handoff/runn
 ends the file moves to .handoff/sessions/ (newest CROSSHAND_KEEP=20 kept). The log line holds the resume command.
 """
 import argparse
+import contextlib
 import copy
 import fnmatch
 import hashlib
@@ -40,6 +45,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -48,6 +54,8 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
+
+import console_win
 
 ROOT = Path.cwd()
 READ_FIRST = " Đọc AGENTS.md và .handoff/STATE.md trước nếu có."
@@ -59,17 +67,20 @@ RULES = (" Mỗi phát hiện ghi file:line, cách đã kiểm chứng và độ
          " hoặc `NEEDS: answer <câu hỏi>`.")
 # agy runs headless: shell calls need an approval it cannot get, so steer it to file reads (MCP: see allow)
 AGY_SUFFIX = " Đọc file bằng view_file, đúng các file được nêu; không chạy lệnh shell."
-AGY_FALLBACK_MODEL = os.environ.get("AGY_FALLBACK_MODEL", "claude-sonnet-4-6")
+AGY_FALLBACK_MODEL = os.environ.get("AGY_FALLBACK_MODEL")  # default: see agy_other_quota()
 # name -> executable; the order is the default tier priority
 BUILTIN = {"codex": "codex", "agy": "agy", "kiro": "kiro-cli", "copilot": "copilot"}
 EFFORTS = ("low", "medium", "high", "xhigh")  # used when probe.py found no list for the agent
 TIERS = {"deep": "high", "standard": "medium", "fast": "low"}  # tier -> default effort
 COOLDOWN_MIN = float(os.environ.get("CROSSHAND_COOLDOWN") or 30)  # 0 turns cooling off
-# error kinds (classify): quota/auth cool the agent down, missing/transient move on, anything else stops
+# error kinds (classify): quota/auth cool the agent down, missing/unsent/model/transient move on, anything else stops
 QUOTA = re.compile(r"quota|resource_exhausted|rate.?limit|usage limit|too many requests|\b429\b", re.I)
 AUTH = re.compile(r"login|unauthori[sz]ed|authenticat|\b401\b", re.I)
+# file names and line numbers in an error say nothing about its kind: src/login.py:12, "line 429"
+NOT_WORDS = re.compile(r"""[^\s"'()]*\w\.(?!quota|login)[a-z]\w{0,4}\b(?::\d+)*|\bline \d+""")
 TRANSIENT = re.compile(r"timeout after|overloaded|econnreset|connection reset|empty answer|\b50[0234]\b"
                        r"|^exit -?\d+:\s*$|^\s*$", re.I)  # last two: a failed exit with nothing on stderr
+UNSENT = "brief not sent"  # run() refused the command line: nothing is wrong with the agent, the next one may take it
 MAX_PARALLEL = int(os.environ.get("CROSSHAND_MAX_PARALLEL") or 2)  # running calls per agent before auto skips it
 SNAP_MAX = 1_000_000  # bytes of a dirty file kept for --on-fail revert
 # an MCP tool the user lets workers call without asking: "server/tool" (codex, kiro, copilot also take "server")
@@ -81,16 +92,39 @@ CONFIG = Path(os.environ.get("CROSSHAND_HOME") or Path.home() / ".agent-crosshan
 OLD_CONFIG = Path.home() / ".ai-orchestration" / "agents.json"  # the kit's former name
 
 
+class ConfigError(ValueError):
+    """agents.json is there but cannot be used. Never treated as empty: the next save would wipe the user's agents and lists."""
+
+
+CONFIG_LOCK = threading.Lock()  # around read-edit-save, for the panel's threads
+
+
+def when_free(step):
+    """Windows refuses to move or delete a file another program (the panel) is reading at that moment: try for a second."""
+    for wait in (0.05, 0.1, 0.2, 0.3, 0.4):
+        try:
+            return step()
+        except PermissionError:
+            time.sleep(wait)
+    return step()
+
+
 def load_config() -> dict:
     """Per-machine agent table: detected (probe.py), custom (user-added), tiers (null = defaults),
-    allow (agent -> MCP tools it may call without asking)."""
+    allow (agent -> MCP tools it may call without asking). Raises ConfigError for a file it cannot use."""
     if not CONFIG.exists() and OLD_CONFIG.exists() and not os.environ.get("CROSSHAND_HOME"):
         CONFIG.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(OLD_CONFIG, CONFIG)  # copy, not move: an older install may still read the old path
     try:
-        c = json.loads(CONFIG.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        c = json.loads(CONFIG.read_text(encoding="utf-8-sig"))  # -sig: some Windows editors put a BOM in front
+        if not isinstance(c, dict) or not all(isinstance(c.get(k) or {}, dict) for k in ("detected", "custom", "tiers", "allow")):
+            raise ValueError("expected an object with detected, custom, tiers and allow")
+        if not all(isinstance(x, dict) for k in ("detected", "custom") for x in (c.get(k) or {}).values()):
+            raise ValueError("each agent under detected and custom must be an object")
+    except FileNotFoundError:
         c = {}
+    except (OSError, ValueError) as e:
+        raise ConfigError(f"cannot use {CONFIG}: {e}. Nothing was changed: fix the file, or delete it to start over.") from e
     return {"detected": c.get("detected") or {}, "custom": c.get("custom") or {}, "tiers": c.get("tiers"),
             "allow": c.get("allow") or {}}
 
@@ -99,7 +133,7 @@ def save_config(c: dict) -> None:
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
     tmp = CONFIG.with_suffix(".tmp")
     tmp.write_text(json.dumps(c, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, CONFIG)
+    when_free(lambda: os.replace(tmp, CONFIG))
 
 
 TOOL = "agent-crosshand"  # the uv tool command and the repo name
@@ -151,6 +185,9 @@ def refresh_kit() -> None:
     if not tool or (tool.get("version"), tool.get("commit")) == (stamp.get("version"), stamp.get("commit")):
         return
     r = run([TOOL, "install", str(ROOT), "--quiet"], 120)
+    for line in r.stdout.splitlines():
+        if line.startswith("NOTE"):
+            print(f"[kit] {line}", file=sys.stderr)
     print(f"[kit] .claude/ cập nhật {stamp.get('version')} -> {tool.get('version')}" if r.returncode == 0
           else f"[kit] tự cập nhật .claude/ lỗi: {(r.stderr or r.stdout).strip()[-200:]}", file=sys.stderr)
 
@@ -164,19 +201,21 @@ def read_json_text(text: str) -> dict:
 
 
 def cached(key: str, fetch) -> str | None:
-    """fetch() at most once a day per key, kept in ~/.agent-crosshand/update.json; an error (offline) is not kept."""
+    """fetch() at most once a day per key, kept in ~/.agent-crosshand/update.json. After an error (offline) the last answer
+    counts for another hour, so that the panel does not wait for the network each time."""
     cache = CONFIG.parent / "update.json"
     c = read_json(cache)
     hit = c.get(key) if isinstance(c.get(key), dict) else {}
     if time.time() - (hit.get("checked") or 0) < 86400:
         return hit.get("value")
+    checked = time.time()
     try:
         value = fetch()
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        return None
+        value, checked = hit.get("value"), checked - 86400 + 3600
     try:
         cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(json.dumps({**c, key: {"checked": time.time(), "value": value}}), encoding="utf-8")
+        cache.write_text(json.dumps({**c, key: {"checked": checked, "value": value}}), encoding="utf-8")
     except OSError:
         pass
     return value
@@ -246,55 +285,81 @@ def role_tier(path: Path) -> str:
     return m.group(1) if m and m.group(1) in TIERS else "standard"
 
 
-def run(cmd: list[str], timeout: int, on_line=None) -> subprocess.CompletedProcess:
-    """on_line(stream, line) sees each stdout/stderr line as it arrives (for the panel); the result is the same."""
-    # shell=False; which() resolves Windows .cmd shims (codex.cmd) via PATHEXT
-    cmd = [shutil.which(cmd[0]) or cmd[0], *cmd[1:]]
-    if on_line:
-        return run_streaming(cmd, timeout, on_line)
-    try:
-        return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", stdin=subprocess.DEVNULL, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(cmd, 124, "", f"timeout after {timeout}s")
-    except FileNotFoundError:
-        return subprocess.CompletedProcess(cmd, 127, "", f"{cmd[0]} not found on PATH")
+def unsendable(cmd: list[str]) -> str:
+    """Why this command line would not reach the program as it is, else ""."""
+    if sys.platform != "win32":
+        return "too long for one argument" if max(len(x.encode()) for x in cmd) > 131_000 else ""
+    line = subprocess.list2cmdline(cmd)
+    if not cmd[0].lower().endswith((".cmd", ".bat")):
+        return f"too long for a Windows command line ({len(line)} characters, at most 32000)" if len(line) > 32_000 else ""
+    # cmd.exe reads the line first: it ends at a line break, replaces %x%, and outside quotes acts on & | < > ^
+    outside = "".join(line.split('"')[::2])
+    bad = sorted({"a line break" if c in "\r\n" else c for c in re.findall(r"[%\r\n]", line) + re.findall(r"[&|<>^]", outside)})
+    if bad:
+        return f"{Path(cmd[0]).name} runs through cmd.exe, which would change: {' '.join(bad)}"
+    return f"too long for cmd.exe ({len(line)} characters, at most 7800)" if len(line) > 7800 else ""
 
 
-def run_streaming(cmd: list[str], timeout: int, on_line) -> subprocess.CompletedProcess:
+def kill(p: subprocess.Popen) -> None:
+    """End the worker and all it started: behind a .cmd shim the real worker is a child, and it would go on writing."""
+    if sys.platform == "win32":
+        console_win.kill_tree(p.pid, console_win.born(p.pid))
+    else:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(p.pid, signal.SIGKILL)
+    p.kill()
+    p.wait()
+
+
+def run(cmd, timeout: int, on_line=None, stdin: str | None = None, shell: bool = False) -> subprocess.CompletedProcess:
+    """on_line(stream, line) sees each stdout/stderr line as it arrives (for the panel). stdin: text for the program."""
+    if not shell:
+        cmd = [shutil.which(cmd[0]) or cmd[0], *cmd[1:]]  # which() resolves Windows .cmd shims (codex.cmd) via PATHEXT
+        why = unsendable(cmd)
+        if why:
+            return subprocess.CompletedProcess(cmd, 126, "", f"{UNSENT}: {why}")
     try:
-        p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                             text=True, encoding="utf-8", errors="replace")
+        # its own session (POSIX), so that kill() reaches everything it starts
+        p = subprocess.Popen(cmd, cwd=ROOT, shell=shell, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                             errors="replace", stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE, start_new_session=True)
     except FileNotFoundError:
         return subprocess.CompletedProcess(cmd, 127, "", f"{cmd[0]} not found on PATH")
-    out, err = [], []
+    out, err, over = [], [], threading.Event()
 
     def pump(stream, buf, name):
-        try:
-            for line in stream:
-                buf.append(line)
+        for line in stream:
+            if over.is_set():
+                return
+            buf.append(line)
+            if on_line:
                 try:
                     on_line(name, line.rstrip("\n"))
                 except Exception:  # the live view must never break the worker call
                     pass
-        except (OSError, ValueError):  # pipe closed after a timeout kill
-            pass
-    with p:  # closes both pipes on the way out
-        threads = [threading.Thread(target=pump, args=(p.stdout, out, "out"), daemon=True),
-                   threading.Thread(target=pump, args=(p.stderr, err, "err"), daemon=True)]
-        for t in threads:
-            t.start()
-        try:
-            p.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            p.kill()
-            p.wait()
-            for t in threads:
-                t.join(5)
-            return subprocess.CompletedProcess(cmd, 124, "".join(out), f"timeout after {timeout}s")
-        for t in threads:
-            t.join()
-        return subprocess.CompletedProcess(cmd, p.returncode, "".join(out), "".join(err))
+
+    def write():  # in a thread: a program that prints before it has read everything must not block both sides
+        for step in (lambda: p.stdin.buffer.write(stdin.encode("utf-8")), p.stdin.close):
+            with contextlib.suppress(OSError):  # the program ended without reading it all
+                step()
+    threads = [threading.Thread(target=pump, args=(p.stdout, out, "out"), daemon=True),
+               threading.Thread(target=pump, args=(p.stderr, err, "err"), daemon=True)]
+    for t in threads if stdin is None else [*threads, threading.Thread(target=write, daemon=True)]:
+        t.start()
+    late = False
+    try:
+        p.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        late = True
+        kill(p)
+    except BaseException:  # Ctrl+C, or a signal turned into SystemExit by main()
+        kill(p)
+        raise
+    # a child the worker left running (a dev server) keeps the pipes open: do not wait for it, and do not close them (that waits too)
+    end = time.monotonic() + 5
+    for t in threads:
+        t.join(max(0, end - time.monotonic()))
+    over.set()
+    return subprocess.CompletedProcess(cmd, 124 if late else p.returncode, "".join(out), f"timeout after {timeout}s" if late else "".join(err))
 
 
 def activity(agent: str, stream: str, line: str) -> list[tuple[str, str]]:
@@ -367,6 +432,8 @@ class Live:
     def __init__(self, path: Path):
         self.path, self.size, self.buf, self.flushed = path, 0, "", time.monotonic()
         self.lock = threading.Lock()
+        with contextlib.suppress(OSError):  # left by an earlier call with this pid
+            path.unlink(missing_ok=True)
 
     def write(self, kind: str, text: str) -> None:
         text = " ".join(str(text).split())[:300]
@@ -395,17 +462,7 @@ class Live:
     def read(self) -> list[dict]:
         """Every event written so far (for the handoff to the next agent)."""
         self.flush()
-        try:
-            lines = self.path.read_text(encoding="utf-8").splitlines()
-        except OSError:
-            return []
-        out = []
-        for line in lines:
-            try:
-                out.append(json.loads(line))
-            except ValueError:
-                pass
-        return out
+        return read_events(self.path)
 
     def feed(self, agent: str, stream: str, line: str) -> None:
         with self.lock:
@@ -423,18 +480,19 @@ LIVE: Live | None = None  # set by dispatch() while a worker runs
 
 
 def keep_transcript(path: Path, agent: str) -> str | None:
-    """Move the finished activity file to .handoff/sessions/ and keep the KEEP newest."""
+    """Move the finished activity file to .handoff/sessions/ and keep the KEEP newest. May raise OSError."""
     if not path.exists():
         return None
     if KEEP <= 0:
-        path.unlink(missing_ok=True)
+        when_free(lambda: path.unlink(missing_ok=True))
         return None
     d = ROOT / ".handoff" / "sessions"
     d.mkdir(parents=True, exist_ok=True)
     name = f"{time.strftime('%Y%m%dT%H%M%S')}-{agent}-{os.getpid()}.log"
-    os.replace(path, d / name)
+    when_free(lambda: os.replace(path, d / name))
     for old in sorted(d.glob("*.log"))[:-KEEP]:
-        old.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):  # open in the panel: the next call removes it
+            old.unlink(missing_ok=True)
     return name
 
 
@@ -462,7 +520,8 @@ def opt(flag: str, value: str | None) -> list[str]:
 
 def build_cmd(agent: str, brief: str, write: bool = False, model: str | None = None,
               effort: str | None = None, session: str | None = None, out: str = "", allow=()) -> list[str]:
-    """out = temp file for codex's last message / copilot's usage stats. allow = MCP tools ("server/tool")
+    """codex reads the brief from stdin (see call_cli): on Windows it is a .cmd shim, which would cut the brief at a line break.
+    out = temp file for codex's last message / copilot's usage stats. allow = MCP tools ("server/tool")
     approved for this run; everything else still needs an approval headless mode cannot give."""
     split = [x.partition("/")[::2] for x in allow]
     if agent not in BUILTIN:
@@ -475,7 +534,8 @@ def build_cmd(agent: str, brief: str, write: bool = False, model: str | None = N
     if agent == "agy":
         # agy only matches whole names: mcp(server/tool) works, mcp(server) does not (checked 2026-12-11)
         rules = {**({"allow": [f"mcp({x})" for x in allow]} if allow else {}),
-                 **({} if write else {"deny": ["write_file(*)"]})}  # plan mode alone still writes files (checked 2026-12-25)
+                 # plan mode alone still writes files and runs "safe" commands (checked 2026-12-25); same rules as room.py
+                 **({} if write else {"deny": ["write_file(*)", "command(*)"]})}
         perms = json.dumps({"permissions": rules}) if rules else None
         return ["agy", "-p", brief, "--mode", "accept-edits" if write else "plan", "--output-format", "stream-json",
                 *opt("--conversation", session), *opt("--effort", effort), *opt("--model", model), *opt("--settings", perms)]
@@ -488,7 +548,7 @@ def build_cmd(agent: str, brief: str, write: bool = False, model: str | None = N
                    ("-c", f'mcp_servers.{srv}.tools.{tool}.approval_mode="approve"' if tool
                     else f'mcp_servers.{srv}.default_tools_approval_mode="approve"')]
         return ["codex", "exec", *head, "--json", "-o", out, *approve,
-                *opt("-c", effort and f'model_reasoning_effort="{effort}"'), *opt("-m", model), brief]
+                *opt("-c", effort and f'model_reasoning_effort="{effort}"'), *opt("-m", model), "-"]
     if agent == "kiro":
         return ["kiro-cli", "chat", "--no-interactive", "--output-format", "stream-json",
                 "--trust-tools=" + ",".join(["fs_read", *(["fs_write"] if write else []), *(f"@{x}" for x in allow)]),
@@ -501,13 +561,22 @@ def build_cmd(agent: str, brief: str, write: bool = False, model: str | None = N
 
 
 def events(text: str):
-    for line in text.splitlines():
+    """The JSON objects in `text`, one per line; anything else is skipped."""
+    for line in text.split("\n"):  # not splitlines(): that also cuts at U+2028 and others, which JSON strings may hold
         try:
             e = json.loads(line)
-        except json.JSONDecodeError:
+        except ValueError:
             continue
         if isinstance(e, dict):
             yield e
+
+
+def read_events(path: Path, limit: int = 0) -> list[dict]:
+    """The objects in the last `limit` lines of a file (0 = all); [] when there is no such file."""
+    try:
+        return list(events("\n".join(path.read_text(encoding="utf-8").rstrip("\n").split("\n")[-limit:])))
+    except OSError:
+        return []
 
 
 def tokens(inp, cached, out) -> dict:
@@ -527,7 +596,8 @@ def parse_agy(stdout: str) -> dict:
         elif "event" not in e and "conversation_id" in e:
             j = e
     if j is None:
-        return result(error=stdout.strip()[-400:])
+        # plain text only: words in the JSON events ("login" in a tool list) say nothing about the error
+        return result(error="\n".join(x for x in stdout.splitlines() if not x.startswith("{")).strip()[-400:])
     u = j.get("usage") or {}
     res = result(session=j.get("conversation_id"),
                  tokens=tokens(u.get("input_tokens"), u.get("cache_read_tokens"), u.get("output_tokens")) if u else None)
@@ -621,7 +691,8 @@ def with_tempfile(fn):
         r = fn(str(out))
         return r, out.read_text(encoding="utf-8", errors="replace").strip()
     finally:
-        out.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):  # still open in something the worker left running: not worth the answer
+            out.unlink(missing_ok=True)
 
 
 def call(agent: str, brief: str, a, model: str | None, effort: str | None = None, allow=()) -> dict:
@@ -641,7 +712,7 @@ def call_cli(agent: str, brief: str, a, model: str | None, effort: str | None, a
     cmd = lambda out="", session=a.session: build_cmd(agent, brief, a.write, model, effort, session, out, allow)  # noqa: E731
     live = LIVE
     feed = (lambda stream, line: live.feed(agent, stream, line)) if live else None
-    go = lambda c: run(c, a.timeout, feed)  # noqa: E731
+    go = lambda c, stdin=None: run(c, a.timeout, feed, stdin)  # noqa: E731
 
     if agent not in BUILTIN:  # custom: plain stdout, no tokens or session
         r = go(cmd())
@@ -657,7 +728,7 @@ def call_cli(agent: str, brief: str, a, model: str | None, effort: str | None, a
         return {**res, "model": model}
 
     if agent == "codex":
-        r, ans = with_tempfile(lambda out: go(cmd(out)))
+        r, ans = with_tempfile(lambda out: go(cmd(out), brief))
         session, toks, errs, needs = parse_codex(r.stdout)
         res = result(session=session, tokens=toks, model=model, needs=needs)
         if needs and not ans:
@@ -665,6 +736,8 @@ def call_cli(agent: str, brief: str, a, model: str | None, effort: str | None, a
         if r.returncode == 0 and ans:
             return {**res, "answer": ans}
         errs = errs or [l for l in r.stderr.splitlines() if "ERROR" in l][-2:] or [r.stderr.strip()[-300:]]
+        if r.returncode == 124 and r.stderr not in errs:  # what codex said before the timeout is not the whole story
+            errs.append(r.stderr)
         return {**res, "error": "\n".join(errs).strip() or failure(r)}
 
     if agent == "kiro":
@@ -712,14 +785,22 @@ def sensitive(path: str) -> bool:
     return False
 
 
-def changed_files() -> list[str] | None:
+def git_files() -> list[str] | None:
+    """Files under the current folder that differ from HEAD or are untracked; None when git cannot say (no repo, no commit, timeout)."""
     files = []
-    for cmd in (["git", "diff", "--name-only", "HEAD"], ["git", "ls-files", "--others", "--exclude-standard"]):
+    for cmd in (["git", "diff", "--name-only", "-z", "--relative", "HEAD"],  # -z: names as they are, else git quotes "mật-khẩu"
+                ["git", "ls-files", "-z", "--others", "--exclude-standard"]):
         r = run(cmd, 60)
         if r.returncode:
             return None
-        files += r.stdout.splitlines()
-    files = list(dict.fromkeys(f for f in files if f))
+        files += r.stdout.split("\0")
+    return list(dict.fromkeys(f for f in files if f))
+
+
+def changed_files() -> list[str] | None:
+    files = git_files()
+    if files is None:
+        return None
     skipped = [f for f in files if sensitive(f)]
     if skipped:
         print(f"[--diff] skipped {len(skipped)} sensitive file(s): {', '.join(skipped)}. Add them to .gitignore.",
@@ -727,25 +808,25 @@ def changed_files() -> list[str] | None:
     return [f for f in files if f not in skipped]
 
 
-def read_log(limit: int = 2000) -> list[dict]:
-    try:
-        lines = (ROOT / ".handoff" / "log.jsonl").read_text(encoding="utf-8").splitlines()[-limit:]
-    except OSError:
-        return []
-    out = []
-    for line in lines:
-        try:
-            out.append(json.loads(line))
-        except ValueError:
-            pass
-    return out
+def read_log() -> list[dict]:
+    return read_events(ROOT / ".handoff" / "log.jsonl", 2000)
+
+
+def asked_model(r: dict) -> str | None:
+    """The model a logged call asked for (None = the CLI's default). "model" may be the one the CLI says it used (copilot)."""
+    return r.get("asked", r.get("model"))
 
 
 def classify(error: str) -> str:
-    """quota | auth | missing | transient | fatal. The first four move on to the next agent; fatal stops."""
-    if QUOTA.search(error):
+    """unsent | model | quota | auth | missing | transient | fatal. All but fatal move on to the next agent; fatal stops."""
+    if UNSENT in error:
+        return "unsent"
+    if "not recognized as a known model" in error:  # agy: the plan no longer has it
+        return "model"
+    words = NOT_WORDS.sub("", error)
+    if QUOTA.search(words):
         return "quota"
-    if AUTH.search(error):
+    if AUTH.search(words):
         return "auth"
     if "not found on PATH" in error:
         return "missing"
@@ -816,7 +897,7 @@ def cooling() -> dict[tuple, dict]:
         if t is None:
             continue
         for e in [*(r.get("failed") or []), r]:
-            key, err = (e.get("agent"), e.get("model")), e.get("error") or ""
+            key, err = (e.get("agent"), asked_model(e)), e.get("error") or ""
             if e is r and r.get("exit_code") == 0:
                 out.pop(key, None)
                 brk.pop(key, None)
@@ -867,12 +948,24 @@ def read_running() -> list[dict]:
     return sorted(out, key=lambda r: r.get("started", 0))
 
 
+def agy_other_quota(rows: list, cfg: dict) -> list:
+    """The rows, with agy's second try behind agy's default model: Gemini and the other models (Claude, ...) have separate
+    quotas, and the plan decides whether agy lists any others. The user's own order wins if it names that model."""
+    # shortcut: takes agy's default model to be a Gemini one; ask `agy usage` if a plan's default is another
+    models = (cfg["detected"].get("agy") or {}).get("models") or []
+    other = AGY_FALLBACK_MODEL or next((m for m in models if not m.startswith("gemini")), None)
+    if not other or ("agy", other) in [tuple(r[:2]) for r in rows]:
+        return rows
+    # no effort: that model may not take one
+    return [x for r in rows for x in ([r, ("agy", other, None)] if tuple(r[:2]) == ("agy", None) else [r])]
+
+
 def attempts(a, cfg: dict) -> tuple[list, str | None]:
     """(agent, model, effort) to try in order, and the tier when the agent is auto or --fallback is set."""
     named = a.agent != "auto"
     head = [(a.agent, a.model, a.effort)] if named else []
-    if a.agent == "agy" and a.model is None and not a.session:
-        head.append(("agy", AGY_FALLBACK_MODEL, a.effort))  # separate quota pool
+    if not a.session:
+        head = agy_other_quota(head, cfg)
     if named and not a.fallback:
         return head, None
     tier = role_tier(roles()[a.role]) if a.role else "standard"
@@ -880,6 +973,7 @@ def attempts(a, cfg: dict) -> tuple[list, str | None]:
              for ag, m, e in (cfg["tiers"] or default_tiers(cfg)).get(tier, [])
              if (ag in BUILTIN or ag in cfg["custom"]) and shutil.which(executable(ag, cfg))
              and (ag, m) not in [h[:2] for h in head]]
+    tries = agy_other_quota(tries, cfg)
     if a.write:
         tries = [t for t in tries if can_write(t[0], cfg)]
     if getattr(a, "review_of", None):  # a review by the agent that wrote the change is not independent
@@ -908,22 +1002,21 @@ def attempts(a, cfg: dict) -> tuple[list, str | None]:
 WARNED = set()
 
 
-def snapshot(keep: bool = False) -> dict[str, tuple]:
+def snapshot(keep: bool = False) -> dict[str, tuple] | None:
     """Files that differ from HEAD (and untracked ones) -> (sha1, or None if deleted; bytes when keep and <= SNAP_MAX).
+    None when git cannot say: that is not "no files", or --on-fail revert would delete the user's uncommitted work.
     Secret-looking files are hashed too, but their content never goes into a brief or the log."""
-    files = []
-    for cmd in (["git", "diff", "--name-only", "-z", "--relative", "HEAD"],
-                ["git", "ls-files", "-z", "--others", "--exclude-standard"]):
-        r = run(cmd, 60)
-        if r.returncode:
-            if "snapshot" not in WARNED:
-                WARNED.add("snapshot")
-                print("[--write] not a git repo with a HEAD commit: files a failed worker changed are not tracked",
-                      file=sys.stderr)
-            return {}
-        files += r.stdout.split("\0")
+    files = git_files()
+    if files is None:
+        if "snapshot" not in WARNED:
+            WARNED.add("snapshot")
+            print("[--write] git cannot list the changed files (no repo, or no commit yet): what a failed worker changed is neither "
+                  "tracked nor reverted", file=sys.stderr)
+        return None
     out = {}
-    for f in dict.fromkeys(f for f in files if f and not f.startswith(".handoff/")):
+    for f in files:
+        if f.startswith(".handoff/"):
+            continue
         try:
             data = (ROOT / f).read_bytes()
         except OSError:
@@ -939,24 +1032,45 @@ def touched(before: dict, after: dict) -> list[str]:
     return sorted(f for f in before.keys() | after.keys() if before.get(f, clean)[0] != after.get(f, clean)[0])
 
 
-def revert(files: list[str], before: dict) -> None:
-    """Put the files a failed worker touched back as they were when `before` was taken."""
-    for f in files:
-        p = ROOT / f
-        if f in before:
-            sha, data = before[f]
-            if sha is None:
-                p.unlink(missing_ok=True)
-            elif data is None:
-                # shortcut: only dirty files <= 1 MB are kept in memory; use `git stash create` if bigger ones matter
-                print(f"[--on-fail revert] {f} not restored (over 1 MB when the try started)", file=sys.stderr)
-            else:
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_bytes(data)
-        elif run(["git", "cat-file", "-e", f"HEAD:./{f}"], 30).returncode == 0:
-            run(["git", "checkout", "HEAD", "--", f], 60)
+def revert(files: list[str], before: dict) -> list[str]:
+    """Put the files a failed worker touched back as they were when `before` was taken; returns the ones that are."""
+    done = []
+    # .gitignore first: if the worker changed it, files that were ignored all along (.env) look new, and must not be deleted
+    for f in sorted(files, key=lambda f: Path(f).name != ".gitignore"):
+        try:
+            why = restore(f, before)
+        except OSError as e:
+            why = str(e)
+        if why:
+            print(f"[--on-fail revert] {f} not restored ({why})", file=sys.stderr)
         else:
+            done.append(f)
+    return sorted(done)
+
+
+def restore(f: str, before: dict) -> str:
+    """One file back to its state in `before`; returns why not, or "". Deletes only what git says is new and not ignored."""
+    p = ROOT / f
+    if f in before:
+        sha, data = before[f]
+        if sha is None:
             p.unlink(missing_ok=True)
+        elif data is None:
+            # shortcut: only dirty files <= 1 MB are kept in memory; use `git stash create` if bigger ones matter
+            return "over 1 MB when the try started"
+        else:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+        return ""
+    tracked = run(["git", "ls-tree", "--name-only", "HEAD", "--", f], 30)
+    if tracked.returncode:
+        return "git did not answer"
+    if tracked.stdout.strip():
+        return "" if run(["git", "checkout", "HEAD", "--", f], 60).returncode == 0 else "git checkout failed"
+    if run(["git", "check-ignore", "-q", "--", f], 30).returncode != 1:
+        return "ignored by .gitignore, so it may be yours"
+    p.unlink(missing_ok=True)
+    return ""
 
 
 def handoff(agent: str, model: str | None, error: str, events: list[dict], files: list[str], reverted: bool) -> str:
@@ -975,8 +1089,17 @@ def handoff(agent: str, model: str | None, error: str, events: list[dict], files
     return s + " Làm tiếp từ đó, đừng làm lại từ đầu."
 
 
+def cleanup(what: str, step) -> str | None:
+    """After a worker: a file that cannot be cleaned up is reported, it must not cost the answer."""
+    try:
+        return step()
+    except OSError as e:
+        print(f"[{what}] could not clean up: {e}", file=sys.stderr)
+        return None
+
+
 def exhausted(failed: list[dict]) -> str:
-    why = "; ".join(f"{f['agent']}{' ' + f['model'] if f.get('model') else ''}: {f['kind']}"
+    why = "; ".join(f"{f['agent']}{' ' + f['model'] if f.get('model') else ''}: {f['error'] if f['kind'] in ('unsent', 'model') else f['kind']}"
                     + (f", hết nguội lúc {f['cool_until']}" if f.get("cool_until") else "") for f in failed)
     return f"không còn worker dùng được ({why}). Orchestrator tự làm task này."
 
@@ -1000,11 +1123,9 @@ def gate_command() -> str:
 
 def run_gate(cmd: str, timeout: int) -> tuple[bool, str]:
     t0 = time.monotonic()
-    try:
-        r = subprocess.run(cmd, shell=True, cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", stdin=subprocess.DEVNULL, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return False, f"gate: FAIL timeout after {timeout}s ({cmd})"
+    r = run(cmd, timeout, shell=True)
+    if r.returncode == 124 and r.stderr == f"timeout after {timeout}s":
+        return False, f"gate: FAIL {r.stderr} ({cmd})"
     secs = round(time.monotonic() - t0, 1)
     if r.returncode == 0:
         return True, f"gate: pass ({secs}s, {cmd})"
@@ -1068,7 +1189,7 @@ def dispatch(a) -> dict:
     try:
         cfg = load_config()
         brief, tries, tier = prepare(a, cfg)
-    except Usage as e:
+    except (Usage, ConfigError) as e:
         return result(error=str(e), rc=2)
 
     lock = ROOT / ".handoff" / "write.lock"
@@ -1093,7 +1214,7 @@ def dispatch(a) -> dict:
             mark_running(status, a, agent, model, effort, n)
             live.write("start", f"{agent} {model or ''} {effort or ''}" + (f" (lần {n})" if n > 1 else ""))
             seen = len(live.read())
-            before = snapshot(a.on_fail == "revert") if a.write else {}
+            before = snapshot(a.on_fail == "revert") if a.write else None
             ta = a
             if i and a.session:
                 ta = copy.copy(a)
@@ -1103,13 +1224,14 @@ def dispatch(a) -> dict:
             # shortcut: only the last two handoffs go in, to stay under cmd.exe's 8191 chars; summarize more if needed
             res = call(agent, (fresh if i else brief) + "".join(notes[-2:]) + (AGY_SUFFIX if agent == "agy" else ""),
                        ta, model, effort, allow)
-            res.update(agent=agent, effort=effort, tier=tier, tries=n, failed=failed)
+            res.update(agent=agent, asked=model, effort=effort, tier=tier, tries=n, failed=failed)
             if res["answer"] is not None:
                 break
             kind = classify(res["error"])
-            if kind == "fatal":
+            if kind == "fatal" or (kind == "model" and len(tries) == 1):  # one try: the full error says which models there are
                 break
-            files = touched(before, snapshot()) if a.write else []
+            after = snapshot() if before is not None else None
+            files = touched(before, after) if after is not None else []
             entry = {"agent": agent, "model": model, "error": res["error"][:120], "kind": kind}
             until = reset_at(res["error"], time.time()) if kind == "quota" else None
             if until:
@@ -1118,16 +1240,19 @@ def dispatch(a) -> dict:
                 entry["touched"] = len(files)
             failed.append(entry)
             again = kind == "transient" and i not in retried and "timeout after" not in res["error"] and not files
+            if agent == "agy" and model is None and kind != "quota" and not again and i + 1 < len(tries) and tries[i + 1][0] == "agy":
+                tries.pop(i + 1)  # its other model is there for a used up quota; now it would fail, or wait for a timeout, once more
             last = i + 1 == len(tries) and not again
             if last:
                 res.update(rc=5, error=exhausted(failed))
                 break
-            undo = a.on_fail == "revert" and bool(files)
-            note = handoff(agent, model, res["error"], live.read()[seen:], files, undo)
+            undo = a.on_fail == "revert"
+            if undo and files:
+                files = revert(files, before)
+            # not the secret-looking ones: the note asks the next agent to look at these files
+            note = handoff(agent, model, res["error"], live.read()[seen:], [f for f in files if not sensitive(f)], undo)
             if note:
                 notes.append(note)
-            if undo:
-                revert(files, before)
             if again:
                 retried.add(i)
                 print(f"[{agent} {model or ''} lỗi tạm: {res['error'][:120]}; thử lại 1 lần]", file=sys.stderr)
@@ -1137,11 +1262,11 @@ def dispatch(a) -> dict:
                   f"{tries[i][1] or ''}]", file=sys.stderr)
     finally:
         LIVE = None
+        if a.write:  # first: nothing below may leave it behind
+            cleanup("lock", lambda: when_free(lambda: lock.unlink(missing_ok=True)))
         live.flush()
-        transcript = keep_transcript(live.path, (res or {}).get("agent") or a.agent)
-        status.unlink(missing_ok=True)
-        if a.write:
-            lock.unlink(missing_ok=True)
+        transcript = cleanup("transcript", lambda: keep_transcript(live.path, (res or {}).get("agent") or a.agent))
+        cleanup("status", lambda: when_free(lambda: status.unlink(missing_ok=True)))
     res["transcript"] = transcript
     return res
 
@@ -1164,7 +1289,7 @@ def mark_running(path: Path, a, agent: str, model: str | None, effort: str | Non
 
 def log(a, info: dict, res: dict) -> None:
     """One line per call in .handoff/log.jsonl; the brief is left out (it may hold secrets)."""
-    line = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **info, "effort": res.get("effort", a.effort),
+    line = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **info, "asked": res.get("asked", a.model), "effort": res.get("effort", a.effort),
             "role": a.role, "tier": res.get("tier"), "tries": res.get("tries"), "write": a.write, "diff": a.diff,
             "error": (res["error"] or "")[:200] or None, "label": a.label, "failed": res.get("failed") or None,
             "gate": res.get("gate"), "review_of": getattr(a, "review_of", None), "needs": res.get("needs") or None,
@@ -1214,7 +1339,7 @@ def review(a, writer: str) -> argparse.Namespace:
 def dry_run(a) -> int:
     try:
         brief, tries, tier = prepare(a, load_config())
-    except Usage as e:
+    except (Usage, ConfigError) as e:
         print(e)
         return 2
     print(f"tier: {tier or '-'}  role: {a.role or '-'}  brief: {len(brief)} ký tự  (không gọi AI)")
@@ -1254,6 +1379,9 @@ def main() -> int:
     p.add_argument("--allow", action="append", metavar="SERVER/TOOL",
                    help="let the worker call this MCP tool in this run (repeatable); after a `needs: allow` answer")
     a = p.parse_args()  # bad args -> usage + exit 2
+    for name in ("SIGTERM", "SIGHUP"):  # whoever stops this script means the worker too: run() then kills it and the lock goes
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda n, _: sys.exit(128 + n))
     refresh_kit()
     if a.list_roles:
         for name, f in sorted(roles().items()):
