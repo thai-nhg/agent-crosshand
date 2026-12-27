@@ -4,6 +4,7 @@ import http.client
 import io
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -400,6 +401,21 @@ class HubRules(InTemp):
             self.assertEqual(self.read("kiro"), [])
             self.assertEqual([n["kind"] for n in room.snapshot()["needs"]], ["stalled"])
 
+    def test_room_closed_while_the_reminder_is_written(self):
+        self.send("orchestrator", "kiro", "goal", reply=True)
+        self.read("kiro")
+        for n in ("kiro", "agy"):
+            self.ev(n, "idle", ago=5)
+        real = room.stalled
+
+        def closing(c, r):  # room.py stop, in another process, at this very moment
+            owed = real(c, r)
+            c.execute("update room set status='closing'")
+            return owed
+        with mock.patch.object(room, "STALL", 1), mock.patch.object(room, "stalled", closing):
+            self.hub.tick()
+        self.assertFalse(self.hub.tick())
+
     def test_unread_message_to_a_gone_agent_does_not_hide_a_stall(self):
         self.send("orchestrator", "kiro", "goal", reply=True)
         self.read("kiro")
@@ -478,6 +494,15 @@ class PanelRoom(InTemp):
         data = json.loads(r.read())
         c.close()
         return r.status, data
+
+    def test_spare_browser_connection_does_not_block_the_panel(self):
+        self.server = panel.make_server("tok")
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        with socket.create_connection(("127.0.0.1", self.server.server_port)):  # open, nothing sent
+            time.sleep(0.2)
+            self.assertEqual(self.req()[0], 200)
 
     def test_room_api(self):
         self.server = panel.make_server("tok")

@@ -14,6 +14,7 @@ ended (or the hook has gone quiet, as after Esc) and the input box on its screen
 stop closes the windows and removes the CLI config that start wrote (.kiro/agents/, .agents/plugins/).
 """
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -255,7 +256,8 @@ class Hub:
             # once per message; after that wait and the panel say that the room stands still
             if owed and owed["id"] > self.reminded and state_of(c, self.room, owed["dst"])[0] == "idle":
                 self.reminded = owed["id"]
-                box.send(db_path(), self.room, "room", owed["dst"], REMIND.format(src=owed["src"]))
+                with contextlib.suppress(ValueError):  # the room was closed just now: the next round ends the hub
+                    box.send(db_path(), self.room, "room", owed["dst"], REMIND.format(src=owed["src"]))
         return not all(a.gone for a in self.agents)
 
     def serve(self, a: Agent) -> None:

@@ -6,6 +6,7 @@
 """
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -46,9 +47,9 @@ def main() -> int:
     project = str(Path(a.project).resolve())
     if sys.platform == "win32":
         # Windows locks the running agent-crosshand.exe, so uv cannot replace it: upgrade once this process has exited
-        steps = " && ".join(subprocess.list2cmdline(c) for c in ([uv, "tool", "upgrade", delegate.TOOL],
-                                                                  [delegate.TOOL, "install", project]))
-        subprocess.Popen(f"ping -n 3 127.0.0.1 >nul & {steps}", shell=True)
+        # the paths go through variables: cmd.exe would act on & or % in a folder name
+        subprocess.Popen(f'ping -n 3 127.0.0.1 >nul & "%CROSSHAND_UV%" tool upgrade {delegate.TOOL} && {delegate.TOOL} install "%CROSSHAND_PROJECT%"',
+                         shell=True, env={**os.environ, "CROSSHAND_UV": uv, "CROSSHAND_PROJECT": project})
         print("Upgrading in a moment, after this command exits (Windows locks the running program).")
         return 0
     rc = subprocess.call([uv, "tool", "upgrade", delegate.TOOL])

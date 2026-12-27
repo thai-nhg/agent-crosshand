@@ -3,13 +3,15 @@
 Usage: uv run scripts/install.py <project-dir> [--quiet]   (or, installed with uv tool: agent-crosshand install <project-dir>)
 Copies the scripts (SCRIPTS below), crosshand/ (role docs) and the /ach-overview|panel|probe|room commands (commands/) into
 <project>/.claude/, and the ach skill for Codex/agy into <project>/.agents/skills/ach/ (all overwritten on re-run), probes this machine's agent CLIs into ~/.agent-crosshand/agents.json, and creates AGENTS.md, CLAUDE.md and
-.handoff/STATE.md only if missing (an existing AGENTS.md just gets the Dispatch section appended),
-and adds `.handoff/` to the project's .gitignore.
+.handoff/STATE.md only if missing. An existing AGENTS.md gets the Dispatch section appended; a later install replaces that
+section if nobody edited it, else it stays and a NOTE says so. Adds `.handoff/` to the project's .gitignore.
 Never touches settings.json: it prints the permission rule for you to add.
 Writes .claude/crosshand-version.json (version, commit, tool|clone) so a newer agent-crosshand can refresh .claude/.
 --quiet (used by that refresh): no probe, no hints, one line of output.
 """
+import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +23,31 @@ sys.path.insert(0, str(KIT / "scripts"))
 import delegate  # noqa: E402
 
 SCRIPTS = ("delegate.py", "probe.py", "panel.py", "room.py", "room_mcp.py", "console_win.py")
+
+SECTION = re.compile(r"^## Dispatch.*?(?=^## |\Z)", re.M | re.S)
+RELEASED = "1925ba54583978b1"  # the section of 1.0.0 and 1.0.1, which did not write its hash into crosshand-version.json
+
+
+def digest(section: str) -> str:
+    return hashlib.sha256(section.replace("\r\n", "\n").strip().encode()).hexdigest()[:16]
+
+
+def update_dispatch(agents: Path, new: str, known: str | None) -> str | None:
+    """Replace the Dispatch section if it is still one the kit wrote (known = hash from the last install). Returns the hash to keep."""
+    text = agents.read_bytes().decode("utf-8")  # bytes: the rest of the file keeps its line ends
+    m = SECTION.search(text)
+    old = m and digest(m.group())
+    if old == digest(new):
+        return old
+    if old is None or old not in (known, RELEASED):
+        print("NOTE: the Dispatch section of AGENTS.md was edited, so it was kept; compare it with templates/AGENTS.md of the kit for new options")
+        return known
+    body = m.group()
+    end = body[len(body.rstrip()):]
+    new = new.strip().replace("\n", "\r\n" if "\r\n" in body else "\n")
+    agents.write_bytes((text[:m.start()] + new + end + text[m.end():]).encode("utf-8"))
+    print("NOTE: updated the Dispatch section of AGENTS.md to this version of the kit")
+    return digest(new)
 
 
 def main() -> int:
@@ -57,16 +84,17 @@ def main() -> int:
     say("updated  .agents/skills/ach/SKILL.md (Codex: $ach overview, agy: /ach overview)")
 
     template = (KIT / "templates" / "AGENTS.md").read_text(encoding="utf-8")
-    agents = target / "AGENTS.md"
+    agents, new = target / "AGENTS.md", SECTION.search(template).group()
+    stamp, dispatch = target / ".claude" / "crosshand-version.json", digest(new)
     if not agents.exists():
         agents.write_text(template, encoding="utf-8")
         say("created  AGENTS.md")
     elif "## Dispatch" not in agents.read_text(encoding="utf-8"):
         with agents.open("a", encoding="utf-8") as f:
-            f.write("\n" + template[template.index("## Dispatch"):])
+            f.write("\n" + new)
         say("appended Dispatch section to existing AGENTS.md")
     else:
-        say("kept     AGENTS.md (already has a Dispatch section)")
+        dispatch = update_dispatch(agents, new, delegate.read_json(stamp).get("dispatch"))
 
     state = target / ".handoff" / "STATE.md"
     if not state.exists():
@@ -89,8 +117,8 @@ def main() -> int:
     elif "@AGENTS.md" not in claude_md.read_text(encoding="utf-8"):
         say("NOTE: add the line `@AGENTS.md` to your CLAUDE.md so Claude Code loads it")
 
-    info = {**delegate.kit_version(KIT), "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
-    (target / ".claude" / "crosshand-version.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
+    info = {**delegate.kit_version(KIT), "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "dispatch": dispatch}
+    stamp.write_text(json.dumps(info, indent=2), encoding="utf-8")
     if quiet:
         print(f"agent-crosshand {info['version']} installed in {target / '.claude'}")
         return 0

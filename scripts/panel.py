@@ -108,17 +108,7 @@ def read_activity(query: dict) -> list[dict]:
         f = delegate.ROOT / ".handoff" / "sessions" / name
     else:
         raise ValueError("pid=<number> or file=<transcript name>")
-    try:
-        lines = f.read_text(encoding="utf-8").splitlines()[-200:]
-    except OSError:
-        return []  # finished (moved) or not started yet
-    out = []
-    for line in lines:
-        try:
-            out.append(json.loads(line))
-        except ValueError:
-            pass
-    return out
+    return delegate.read_events(f, 200)  # []: finished (moved) or not started yet
 
 
 def room_action(body: dict) -> dict:
@@ -165,7 +155,7 @@ def resumable(log: list[dict], cool: dict, now: float) -> list[dict]:
     resume command; it never runs a worker."""
     done = {r.get("session") for r in log if r.get("exit_code") == 0}
     out = [r for r in log if r.get("resume") and r.get("exit_code") not in (0, None) and r.get("session") not in done
-           and (delegate.epoch(r.get("ts")) or 0) > now - 7 * 86400 and (r.get("agent"), r.get("model")) not in cool]
+           and (delegate.epoch(r.get("ts")) or 0) > now - 7 * 86400 and (r.get("agent"), delegate.asked_model(r)) not in cool]
     return [{k: r.get(k) for k in ("ts", "agent", "model", "label", "resume", "cwd", "error", "session")}
             for r in out[-5:][::-1]]
 
@@ -177,17 +167,11 @@ def agents_here(cfg: dict, tiers: dict) -> list[str]:
     return [a for a in order if shutil.which(delegate.executable(a, cfg))]
 
 
-def orchestrator(running: list[dict], log: list[dict]) -> str | None:
-    """Who calls the workers: the callers of the running ones, else of the last call, else who opened this panel."""
-    now = dict.fromkeys(r["caller"] for r in running if r.get("caller"))
-    return " + ".join(now) or (log[-1].get("caller") if log else None) or delegate.caller()
-
-
 def state() -> dict:
     cfg = delegate.load_config()
     defaults, running = delegate.default_tiers(cfg), delegate.read_running()
     log, now, cool = delegate.read_log(), time.time(), delegate.cooling()
-    return {**cfg, "defaults": defaults, "here": agents_here(cfg, cfg["tiers"] or defaults), "orchestrator": orchestrator(running, log), "builtin": list(delegate.BUILTIN),
+    return {**cfg, "defaults": defaults, "here": agents_here(cfg, cfg["tiers"] or defaults), "builtin": list(delegate.BUILTIN),
             "efforts": list(delegate.EFFORTS), "tier_names": list(delegate.TIERS), "log": log,
             "running": running, "now": now, "usage": usage(log, now),
             "cooling": {f"{a}|{m or ''}": c for (a, m), c in cool.items()}, "resumable": resumable(log, cool, now),
@@ -267,7 +251,10 @@ def make_server(token: str, port: int = 0) -> http.server.HTTPServer:
             if path == "/":
                 return self.send(200, PAGE.encode(), "text/html; charset=utf-8")
             if path == "/api/state":
-                return self.send(200, state())
+                try:
+                    return self.send(200, state())
+                except delegate.ConfigError as e:
+                    return self.send(500, {"error": str(e)})
             if path == "/api/running":
                 return self.send(200, delegate.read_running())
             if path == "/api/room":
@@ -295,20 +282,18 @@ def make_server(token: str, port: int = 0) -> http.server.HTTPServer:
                 if not isinstance(body, dict):
                     raise ValueError("expected a JSON object")
                 path = urllib.parse.urlsplit(self.path).path
-                if path == "/api/tiers":
-                    cfg = delegate.load_config()
-                    cfg["tiers"] = check_tiers(body.get("tiers"), cfg)
-                    delegate.save_config(cfg)
-                elif path == "/api/custom":
-                    cfg = delegate.load_config()
-                    apply_custom(body, cfg)
-                    delegate.save_config(cfg)
-                elif path == "/api/allow":
-                    cfg = delegate.load_config()
-                    apply_allow(body, cfg)
-                    delegate.save_config(cfg)
+                if path in ("/api/tiers", "/api/custom", "/api/allow"):
+                    with delegate.CONFIG_LOCK:  # read-edit-save: one at a time
+                        cfg = delegate.load_config()
+                        if path == "/api/tiers":
+                            cfg["tiers"] = check_tiers(body.get("tiers"), cfg)
+                        elif path == "/api/custom":
+                            apply_custom(body, cfg)
+                        else:
+                            apply_allow(body, cfg)
+                        delegate.save_config(cfg)
                 elif path == "/api/probe":
-                    probe.probe()
+                    probe.probe()  # takes the same lock, only to save
                 elif path == "/api/room":
                     return self.send(200, room_action(body))
                 else:
@@ -319,7 +304,8 @@ def make_server(token: str, port: int = 0) -> http.server.HTTPServer:
                 return self.send(503, {"error": f"room.db: {e}"})
             self.send(200, state())
 
-    class Server(http.server.HTTPServer):
+    # threads: browsers open spare connections and send nothing on them, which would block a one-connection server
+    class Server(http.server.ThreadingHTTPServer):
         # on Windows SO_REUSEADDR lets a second panel steal a port in use; elsewhere it only skips TIME_WAIT
         allow_reuse_address = sys.platform != "win32"
 
@@ -338,7 +324,11 @@ def main() -> int:
         print("No agents.json yet: probing this machine first...")
         probe.probe()
     if a.overview:
-        print(overview(state()))
+        try:
+            print(overview(state()))
+        except delegate.ConfigError as e:
+            print(e)
+            return 2
         return 0
     token = secrets.token_urlsafe(16)
     try:
@@ -380,7 +370,6 @@ try { const t = localStorage.getItem("panel-theme"); if (t === "light" || t === 
   --ok: #15803d; --ok-soft: #e7f6ec; --bad: #c62828; --bad-soft: #fdecec; --warn: #a16207; --warn-soft: #fdf5e1; --logo: #eab308;
   --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 1px 3px rgba(16, 24, 40, .06);
   --shadow-lg: 0 8px 24px rgba(16, 24, 40, .14);
-  --fb: #c2410c;
   --radius: 10px; --radius-sm: 7px;
   --mono: ui-monospace, "Cascadia Code", Consolas, "SF Mono", monospace;
   --z-sticky: 10; --z-toast: 20;
@@ -391,7 +380,7 @@ try { const t = localStorage.getItem("panel-theme"); if (t === "light" || t === 
     --bg: #0e1015; --surface: #161920; --surface-2: #1d2129; --text: #e7e9ee; --muted: #a7adba; --faint: #8b93a1;
     --line: #272c36; --line-strong: #343a46;
     --accent: #8b8df9; --accent-hover: #a3a5fb; --accent-soft: #24264a; --accent-text: #0e1015;
-    --ok: #4ade80; --ok-soft: #12291b; --bad: #f87171; --bad-soft: #351718; --warn: #fbbf24; --warn-soft: #33270c; --logo: #fbbf24; --fb: #fb923c;
+    --ok: #4ade80; --ok-soft: #12291b; --bad: #f87171; --bad-soft: #351718; --warn: #fbbf24; --warn-soft: #33270c; --logo: #fbbf24;
     --shadow: 0 0 0 1px rgba(255, 255, 255, .02); --shadow-lg: 0 8px 28px rgba(0, 0, 0, .55);
   }
 }
@@ -400,7 +389,7 @@ try { const t = localStorage.getItem("panel-theme"); if (t === "light" || t === 
   --bg: #0e1015; --surface: #161920; --surface-2: #1d2129; --text: #e7e9ee; --muted: #a7adba; --faint: #8b93a1;
   --line: #272c36; --line-strong: #343a46;
   --accent: #8b8df9; --accent-hover: #a3a5fb; --accent-soft: #24264a; --accent-text: #0e1015;
-  --ok: #4ade80; --ok-soft: #12291b; --bad: #f87171; --bad-soft: #351718; --warn: #fbbf24; --warn-soft: #33270c; --logo: #fbbf24; --fb: #fb923c;
+  --ok: #4ade80; --ok-soft: #12291b; --bad: #f87171; --bad-soft: #351718; --warn: #fbbf24; --warn-soft: #33270c; --logo: #fbbf24;
   --shadow: 0 0 0 1px rgba(255, 255, 255, .02); --shadow-lg: 0 8px 28px rgba(0, 0, 0, .55);
 }
 * { box-sizing: border-box; }
@@ -584,7 +573,6 @@ tr.err-detail:hover td, tr.err-detail td { background: none; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .legend i.l-active { background: var(--ok); } .legend i.l-recent { background: var(--warn); } .legend i.l-error { background: var(--bad); }
-.legend i.l-fb { width: 16px; height: 0; border-radius: 0; border-top: 2px dashed var(--fb); }
 .topo { position: relative; height: clamp(360px, 62vh, 640px); overflow: hidden; touch-action: none; cursor: grab; border-radius: 0 0 var(--radius) var(--radius);
   background-color: var(--bg); background-image: radial-gradient(var(--line-strong) 1px, transparent 1px); background-size: 20px 20px; }
 .topo.dragging { cursor: grabbing; }
@@ -620,9 +608,6 @@ tr.err-detail:hover td, tr.err-detail td { background: none; }
 .e.s-recent { stroke: var(--warn); stroke-width: 2; } .e.s-error { stroke: var(--bad); stroke-width: 2; }
 .e.s-healthy { stroke: var(--ok); stroke-opacity: .4; } .e.s-idle { stroke-dasharray: 2 5; }
 @keyframes flow { to { stroke-dashoffset: -13; } }
-.fb { fill: none; stroke: var(--fb); stroke-width: 2; stroke-dasharray: 6 4; }
-.fb-hit { fill: none; stroke: transparent; stroke-width: 12; }
-.arr { fill: var(--fb); }
 .m rect { fill: var(--surface-2); stroke: var(--line); }
 .m text { fill: var(--muted); font-family: var(--mono); font-size: 11px; }
 .m.on rect { fill: var(--ok-soft); stroke: var(--ok); } .m.on text { fill: var(--ok); }
@@ -672,7 +657,7 @@ footer.foot code { color: var(--muted); overflow-wrap: anywhere; }
   <header class="top">
     <h1><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="2" y="2" width="6" height="6" rx="1.5" fill="currentColor"/><g stroke="currentColor" stroke-width="1.5"><rect x="16.75" y="2.75" width="4.5" height="4.5" rx="1"/><rect x="2.75" y="16.75" width="4.5" height="4.5" rx="1"/><rect x="16.75" y="16.75" width="4.5" height="4.5" rx="1"/></g><path d="M9.5 5h5M5 9.5v5" stroke="var(--logo)" stroke-width="1.8" stroke-dasharray="2 1"/><path d="m9.1 9.1 5.8 5.8" stroke="var(--logo)" stroke-width="1.8" stroke-dasharray="2.2 0.8"/></svg></span>Agent Panel</h1>
     <nav class="seg tabs" role="tablist" aria-label="Mục">
-      <button role="tab" data-tab="map" aria-selected="true">Sơ đồ <span class="count" id="count-map"></span></button>
+      <button role="tab" data-tab="map" aria-selected="true">Sơ đồ <span class="count live" id="count-map"></span></button>
       <button role="tab" data-tab="run" aria-selected="false">Đang chạy <span class="count" id="count-run"></span></button>
       <button role="tab" data-tab="room" aria-selected="false">Phòng <span class="count" id="count-room"></span></button>
       <button role="tab" data-tab="agents" aria-selected="false">Agents <span class="count" id="count-agents"></span></button>
@@ -719,14 +704,14 @@ const EN = {
   "sẵn sàng (probe lỗi)": "ready (probe error)", "sẵn sàng": "ready", "sẵn sàng · login chưa rõ": "ready · login unknown",
   "không có trên máy": "not on this machine", "xong ": "done ",
   "Sơ đồ: các agent được gọi": "Map: the agents that are called", "Hiện model": "Show models", "Hiện": "Show", "Tự động": "Auto",
-  "Chỉ model của agent đang chạy hoặc đang chọn": "Only the models of running or selected agents",
-  "Phóng to": "Zoom in", "Thu nhỏ": "Zoom out", "Vừa khung": "Fit", "Sơ đồ worker": "Worker map", "Lỗi / nguội": "Error / cooling",
-  "Chuyển agent": "Agent switch", " đang chạy · ": " running · ", " lỗi": " errors", " · đang chạy": " · running",
-  " · nguội tới ": " · cooling until ", " lần trong 24 giờ)": " times in 24 h)", " đang chạy": " running", " lần · ": " calls · ",
+  "Chỉ model đang chạy": "Only the models running now",
+  "Phóng to": "Zoom in", "Thu nhỏ": "Zoom out", "Vừa khung": "Fit", "Sơ đồ worker": "Worker map",
+  " lỗi": " errors", " · đang chạy": " · running",
+  " · nguội tới ": " · cooling until ", " đang chạy": " running", " lần · ": " calls · ",
   "đã đăng nhập": "logged in", "không kiểm được (CLI không có lệnh)": "cannot check (the CLI has no command)", "Đóng": "Close",
   "Lỗi liên tiếp": "Repeated errors", "Hết quota hoặc lỗi login": "Out of quota or login error", ". Nguội tới ": ". Cooling until ",
   "Chưa đăng nhập. Chạy ": "Not logged in. Run ", " trong terminal rồi bấm Rà lại ở tab Agents.": " in a terminal, then press Rescan in the Agents tab.",
-  "Trạng thái": "Status", "Đăng nhập": "Login", "Hôm nay": "Today", "7 ngày": "7 days", "5 lần gọi gần nhất": "Last 5 calls",
+  "nguội tới ": "cooling until ", "Trạng thái": "Status", "Đăng nhập": "Login", "Hôm nay": "Today", "7 ngày": "7 days", "5 lần gọi gần nhất": "Last 5 calls",
   "Chưa gọi lần nào.": "No calls yet.", "Có thể tiếp tục": "Can resume", "Chép lệnh": "Copy command", "Thứ tự ưu tiên": "Priority order",
   "tự thêm": "custom", "Xoá agent ": "Delete agent ", "Đã xoá ": "Deleted ", "Xoá": "Delete",
   "Tool MCP agent được gọi không cần hỏi": "MCP tools the agent may call without asking", " tool tự duyệt": " auto-approved tools",
@@ -757,7 +742,7 @@ const EN = {
   "Gửi tới": "Send to", "Nhắn cho agent": "Message to the agent", "Gửi": "Send", "Đã xếp hàng, agent nhận khi rảnh.": "Queued, the agent gets it when idle.",
   "Agent trong phòng": "Members", "trưởng phòng": "lead", "được ghi": "may write",
   "đang mở CLI": "starting", "đang làm": "working", "rảnh": "idle", "chờ bạn duyệt": "waits for you", "đã thoát": "left", "model chưa rõ": "model not known yet",
-  " tin đang chờ": " waiting messages", "Bộ nhớ chung": "Shared memory", "Trống.": "Empty.", "Căn cứ: ": "Basis: ", "Xoá mục nhớ này?": "Delete this entry?",
+  " tin đang chờ": " waiting", "Bộ nhớ chung": "Shared memory", "Trống.": "Empty.", "Căn cứ: ": "Basis: ", "Xoá mục nhớ này?": "Delete this entry?",
   " đang hỏi quyền: trả lời trong cửa sổ của nó.": " asks for a permission: answer in its window.",
   " không nhận tin mới: xem cửa sổ của nó (ô nhập phải trống).": " does not take new messages: look at its window (the input box must be empty).",
   "Đã hết số tin cho phép.": "The message limit is reached.", "Cho tiếp": "Allow more",
@@ -921,15 +906,16 @@ async function poll() {
     if (before.some(p => !R.some(r => r.pid === p))) {
       const st = await api("/api/state");
       for (const k of ["log", "cooling", "usage", "resumable", "health"]) S[k] = st[k];
-      $("count-log").textContent = S.log.length || ""; renderLog();
+      $("count-log").textContent = S.log.length || ""; renderLog(); renderAgents();
     }
     renderMap();
   } catch (x) {}
 }
 setInterval(poll, 2000);
 
-/* map: the orchestrator -> agents -> models as inline SVG. Node state precedence error > active > recent > healthy > idle
-   (as OmniRoute's edgeStyles). Rebuilt only when its data changes; countdowns tick in place. View only. */
+/* map: only what runs now, as inline SVG: who called -> the running agents, in the order they started -> their models.
+   Nothing runs: nothing is drawn. Rebuilt only when its data changes; countdowns tick in place. View only. */
+const onMap = R => ({ agents: [...new Set(R.map(r => r.agent))], caller: [...new Set(R.map(r => r.caller).filter(Boolean))].join(" + ") });
 const NS = "http://www.w3.org/2000/svg";
 function sv(tag, attrs, ...kids) {
   const e = document.createElementNS(NS, tag);
@@ -964,9 +950,9 @@ function coolOf(a) {  // the cooldown of this agent's models that ends last
 }
 function agentState(a) {
   const now = Date.now() / 1000, d = S.detected[a], run = S.running.filter(r => r.agent === a), cool = coolOf(a);
+  if (run.length) return { s: "active", text: T("đang chạy") + (run.length > 1 ? " ×" + run.length : "") + (run[0].label ? " · " + run[0].label : "") };
   if (cool) return { s: "error", text: (cool.reason === "lỗi liên tiếp" ? T("lỗi liên tiếp") : T("nguội")) + T(", còn "), until: cool.until, cool };
   if (d && d.auth === "missing") return { s: "error", text: T("chưa đăng nhập") };
-  if (run.length) return { s: "active", text: T("đang chạy") + (run.length > 1 ? " ×" + run.length : "") + (run[0].label ? " · " + run[0].label : "") };
   const last = S.log.filter(r => r.agent === a && r.exit_code === 0).pop(), t = last && epoch(last.ts);
   if (t && now - t < 1800) return { s: "recent", text: T("xong ") + ago(now - t) };
   if (d || S.here.includes(a)) return { s: "healthy", text: !d ? T("sẵn sàng · login chưa rõ") : d.error ? T("sẵn sàng (probe lỗi)") : d.auth === "ok" ? T("sẵn sàng") : T("sẵn sàng · login chưa rõ") };
@@ -977,21 +963,6 @@ function modelsOf(a) {
   for (const r of S.running) if (r.agent === a) set.add(r.model || T("mặc định"));
   for (const rows of Object.values(S.tiers || S.defaults)) for (const [ag, m] of rows) if (ag === a) set.add(m || T("mặc định"));
   return [...set];
-}
-function fallbacks() {  // agent a failed, agent b took over: from failed[] of the last 24 h
-  const now = Date.now() / 1000, out = {};
-  for (const r of S.log) {
-    const t = epoch(r.ts);
-    if (!r.failed || !t || now - t > 86400) continue;
-    const chain = [...r.failed, { agent: r.agent }];
-    for (let i = 0; i + 1 < chain.length; i++) {
-      const a = chain[i].agent, b = chain[i + 1].agent;
-      if (a === b) continue;
-      const x = (out[a + ">" + b] = out[a + ">" + b] || { a, b, tips: [] });
-      x.tips.push((r.ts || "").slice(11, 16) + " " + a + " → " + b + ": " + (chain[i].kind ? chain[i].kind + ", " : "") + (chain[i].error || "").slice(0, 90));
-    }
-  }
-  return Object.values(out);
 }
 function canvas(svg, ...over) {  // an SVG that can be dragged and zoomed; size(w, h) after each drawing
   let view = null, box = null, moved = false;
@@ -1049,7 +1020,7 @@ function mapLabels(x, row, list) {  // [text, class, tooltip]
   return list.length ? [sv("line", { class: "stem", x1: x + NW / 2, y1: row + NH, x2: x + NW / 2, y2: row + NH + 14 }),
     ...list.map(([text, cls, tip], j) => sv("g", { class: "m " + cls }, sv("title", {}, tip),
       sv("rect", { x: x + 14, y: row + NH + 14 + j * CHIP, width: NW - 28, height: 20, rx: 10 }),
-      sv("text", { x: x + NW / 2, y: row + NH + 28 + j * CHIP, "text-anchor": "middle" }, text)))] : [];
+      sv("text", { x: x + NW / 2, y: row + NH + 28 + j * CHIP, "text-anchor": "middle" }, cut(text, 22))))] : [];
 }
 const mapBottom = (row, labels) => row + NH + (labels ? 14 + (labels - 1) * CHIP + 20 : 0);
 function selectAgent(a) { if (mapDragged) return; mapSel = mapSel === a ? null : a; mapSig = ""; renderMap(); }
@@ -1058,16 +1029,14 @@ function mapShell() {
   mapCanvas = canvas(svg,
     el("div", { class: "seg topo-models", role: "radiogroup", "aria-label": T("Hiện model") }, el("span", { class: "lbl" }, "Model"),
       [["on", T("Hiện")], ["auto", T("Tự động")], ["off", T("Ẩn")]].map(([m, t]) => el("button", { role: "radio", "aria-checked": String(modelsMode === m),
-        title: m === "auto" ? T("Chỉ model của agent đang chạy hoặc đang chọn") : null,
+        title: m === "auto" ? T("Chỉ model đang chạy") : null,
         onclick: e => { modelsMode = m; try { localStorage.setItem("panel-models", m); } catch (x) {}
           e.currentTarget.parentNode.querySelectorAll("[role=radio]").forEach(b => b.setAttribute("aria-checked", String(b === e.currentTarget)));
           mapSig = ""; renderMap(); } }, t))));
   $("map").replaceChildren(el("div", { class: "map-wrap", id: "map-wrap" },
     el("div", { class: "card" },
       el("div", { class: "card-head" },
-        el("div", { class: "grow" }, el("h2", {}, T("Sơ đồ worker")), el("p", { class: "sub", id: "map-sum" })),
-        el("div", { class: "legend" }, [["active", T("Đang chạy")], ["recent", T("Vừa xong")], ["error", T("Lỗi / nguội")], ["fb", T("Chuyển agent")]]
-          .map(([k, t]) => el("span", {}, el("i", { class: "l-" + k, "aria-hidden": "true" }), t)))),
+        el("div", { class: "grow" }, el("h2", {}, T("Sơ đồ worker")), el("p", { class: "sub", id: "map-sum" }))),
       mapCanvas.topo),
     el("div", { id: "map-side", hidden: true })));
 }
@@ -1078,17 +1047,15 @@ function tick() {  // countdowns, every poll, without rebuilding the map
 function renderMap() {
   if (!S || $("map").hidden) return;
   if (!mapCanvas) { mapShell(); mapSig = ""; }
-  const agents = [...new Set([...S.here, ...S.running.map(r => r.agent)])], states = Object.fromEntries(agents.map(a => [a, agentState(a)]));
-  const fb = fallbacks();
-  const nErr = agents.filter(a => states[a].s === "error").length;
-  $("count-map").textContent = nErr || ""; $("count-map").className = "count" + (nErr ? " bad" : "");
-  const sig = JSON.stringify([states, fb.map(x => x.a + x.b + x.tips.length), modelsMode, mapSel, S.orchestrator, S.running.map(r => r.agent + r.model), S.usage, S.resumable]);
+  const { agents, caller } = onMap(S.running), states = Object.fromEntries(agents.map(a => [a, agentState(a)]));
+  $("count-map").textContent = agents.length || "";
+  const sig = JSON.stringify([states, modelsMode, mapSel, caller, S.running.map(r => r.agent + r.model), S.usage, S.resumable]);
   if (sig === mapSig) return tick();
   mapSig = sig;
-  $("map-sum").textContent = S.running.length + T(" đang chạy · ") + nErr + T(" lỗi");
+  $("map-sum").textContent = agents.length ? S.running.length + T(" đang chạy") : T("Không có worker nào đang chạy");
+  if (!agents.length) { $("topo-svg").replaceChildren(); return renderSide(); }
   const W = mapW(agents.length), x0 = a => mapX(agents.indexOf(a));
-  const show = a => modelsMode === "on" || (modelsMode === "auto" && (states[a].s === "active" || a === mapSel));
-  const edges = [], nodes = [], chips = [], arcs = [];
+  const edges = [], nodes = [], chips = [];
   let bottom = ROW + NH;
   for (const a of agents) {
     const x = x0(a), st = states[a];
@@ -1098,28 +1065,19 @@ function renderMap() {
       "aria-pressed": String(a === mapSel),
       onclick: () => selectAgent(a), onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectAgent(a); } } },
       cut(st.text, st.until ? 18 : 26), st.until ? sv("tspan", { "data-until": st.until }, clock(st.until - Date.now() / 1000)) : null));
-    if (!show(a)) continue;
-    const ms = modelsOf(a), runM = S.running.filter(r => r.agent === a).map(r => r.model || T("mặc định"));
+    if (modelsMode === "off") continue;
+    const runM = S.running.filter(r => r.agent === a).map(r => r.model || T("mặc định")), ms = modelsMode === "on" ? modelsOf(a) : [...new Set(runM)];
     const list = ms.length > 6 ? [...ms.slice(0, 5), "+" + (ms.length - 5) + " model"] : ms;
     chips.push(...mapLabels(x, ROW, list.map(m => {
       const cool = (S.cooling || {})[a + "|" + (m === T("mặc định") ? "" : m)], on = runM.includes(m), bad = cool && cool.until > Date.now() / 1000;
-      return [(on ? "▶ " : bad ? "✗ " : "") + cut(m, 22), on ? "on" : bad ? "bad" : "",
+      return [(on ? "▶ " : bad ? "✗ " : "") + m, on ? "on" : bad ? "bad" : "",
         m + (on ? T(" · đang chạy") : bad ? T(" · nguội tới ") + hhmm(cool.until) : "")];
     })));
     bottom = Math.max(bottom, mapBottom(ROW, list.length));
   }
-  for (const f of fb) {  // above the agent row, from the agent that failed to the one that took over
-    if (!agents.includes(f.a) || !agents.includes(f.b)) continue;
-    const xa = x0(f.a) + NW * (x0(f.a) < x0(f.b) ? 0.75 : 0.25), xb = x0(f.b) + NW * (x0(f.a) < x0(f.b) ? 0.25 : 0.75);
-    const cy = Math.max(NH + 14, ROW - 36 - Math.abs(xb - xa) * 0.12), d = `M${xa} ${ROW} C${xa} ${cy} ${xb} ${cy} ${xb} ${ROW - 2}`;
-    arcs.push(sv("g", {}, sv("title", {}, f.tips.slice(-5).join("\n") + (f.tips.length > 5 ? "\n(" + f.tips.length + T(" lần trong 24 giờ)") : "")),
-      sv("path", { class: "fb", d, "marker-end": "url(#arr)" }), sv("path", { class: "fb-hit", d })));
-  }
   const focused = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.agent;
   $("topo-svg").replaceChildren(
-    sv("defs", {}, sv("marker", { id: "arr", viewBox: "0 0 10 10", refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" },
-      sv("path", { class: "arr", d: "M0 0L10 5L0 10z" }))),
-    ...edges, ...arcs, mapOrch(W, S.orchestrator, S.running.length), ...nodes, ...chips);
+    ...edges, mapOrch(W, caller, S.running.length), ...nodes, ...chips);
   if (focused) { const n = document.querySelector('#topo-svg [data-agent="' + CSS.escape(focused) + '"]'); if (n) n.focus(); }
   mapCanvas.size(W, bottom);
   renderSide();
@@ -1174,6 +1132,7 @@ function agentRow(a) {
   if (!d) return el("div", { class: "item" }, el("div", { class: "agent-row off" },
     el("span", { class: "dot off" }), el("span", { class: "name" }, a, tag), el("span", { class: "path" }, T("không có trên máy")),
     el("span", { class: "efforts" }), el("span", { class: "row" }, del)));
+  const st = agentState(a), bad = st.s === "error";
   const n = d.models.length, open = openModels.has(a), allow = S.allow[a] || [], openA = openAllow.has(a);
   const allowBtn = el("button", { class: "btn quiet", "aria-expanded": String(openA), title: T("Tool MCP agent được gọi không cần hỏi"),
     onclick: () => { openA ? openAllow.delete(a) : openAllow.add(a); renderAgents(); } }, allow.length + T(" tool tự duyệt"), icon("chev"));
@@ -1190,7 +1149,7 @@ function agentRow(a) {
   return el("div", { class: "item" },
     el("div", { class: "agent-row" },
       el("span", { class: "dot" + (d.error ? " err" : "") }),
-      el("span", { class: "name" }, a, tag),
+      el("span", { class: "name" }, a, tag, bad ? el("span", { class: "chip bad", title: st.cool ? st.cool.reason : null }, st.cool ? T("nguội tới ") + hhmm(st.until) : st.text) : null),
       el("span", { class: "path mono", title: d.bin }, d.bin),
       el("span", { class: "chips efforts", title: d.efforts ? "Effort" : T("Không rà được effort, dùng mặc định") },
         effortsFor(a).map(x => el("span", { class: "chip" + (d.efforts ? "" : " guess") }, x))),
@@ -1311,7 +1270,7 @@ const STATE = { starting: ["idle", T("đang mở CLI")], busy: ["active", T("đa
 let roomCanvas = null;
 function roomMap(members, caller) {
   const svg = $("room-svg"), row = 140, W = mapW(members.length);
-  const labels = members.map(m => [[(m.state === "busy" ? "▶ " : "") + cut(m.model || T("model chưa rõ"), 22), m.state === "busy" ? "on" : "", m.model || T("model chưa rõ")],
+  const labels = members.map(m => [[(m.state === "busy" ? "▶ " : "") + (m.model || T("model chưa rõ")), m.state === "busy" ? "on" : "", m.model || T("model chưa rõ")],
     ...[m.lead && T("trưởng phòng"), m.writer && T("được ghi"), m.waiting && m.waiting + T(" tin đang chờ")].filter(Boolean).map(x => [x, "", x])]);
   svg.setAttribute("aria-label", (caller || "orchestrator") + " → " + members.map((m, i) => [m.name, STATE[m.state][1], ...labels[i].map(l => l[2])].join(", ")).join("; "));
   svg.replaceChildren(...members.map((m, i) => mapEdge(W, mapX(i), row, STATE[m.state][0])), mapOrch(W, caller, members.filter(m => m.state === "busy").length),
@@ -1364,8 +1323,8 @@ function renderRoom() {
         el("button", { class: "btn", id: "room-send", type: "submit" }, T("Gửi")))),
     el("div", { class: "room-side", id: "room-side" }))); }
   $("room").lastChild.hidden = !r && !memory.length;
-  $("room-main").hidden = $("room-map").hidden = !r;
-  if (r) roomMap(members, r.caller);
+  $("room-main").hidden = !r; $("room-map").hidden = !r || r.status === "closed";  // closed: its agents are gone
+  if (!$("room-map").hidden) roomMap(members, r.caller);
   const status = !r ? "" : r.status === "closed" ? T("đã đóng") : r.status === "closing" ? T("đang đóng") : r.paused ? T("tạm dừng") : T("đang mở");
   $("room-top").replaceChildren(...(r ? [el("div", { class: "toolbar" },
     el("div", { class: "row", style: "flex:1;min-width:0;flex-wrap:nowrap" }, el("h2", { style: "white-space:nowrap" }, T("Phòng ") + r.id),
@@ -1502,7 +1461,7 @@ function showTab(id) {
 document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
 showTab(location.hash.slice(1));
 window.addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
-api("/api/state").then(s => load(s)).catch(x => say(x.message, true));
+api("/api/state").then(s => load(s)).catch(x => $("map").replaceChildren(el("div", { class: "card empty", role: "alert" }, x.message)));
 </script>
 </body>
 </html>
