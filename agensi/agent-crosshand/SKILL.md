@@ -1,7 +1,7 @@
 ---
 name: agent-crosshand
 description: Hand work from your main coding agent (Claude Code, Codex, Antigravity) to other agent CLIs running headless - Codex, Antigravity agy, Kiro, Copilot or a custom CLI - for reviews, planning, codebase reading and second opinions. Installs the agent-crosshand kit into a project, then dispatches with delegate.py (auto agent choice, quota fallback, sessions, gate and review), or opens a room where Kiro and agy discuss one goal in their own terminal windows (Windows). Use when the user asks to set up agent-crosshand, delegate or offload a task to another agent, get an independent review, run several agents in parallel, or let agents talk to each other.
-version: 1.1.1
+version: 1.2.0
 ---
 
 # agent-crosshand
@@ -36,7 +36,7 @@ From the project root:
 uv run .claude/delegate.py <auto|agy|codex|kiro|copilot|custom> "<brief>" --label <task> [options]
 ```
 - Read-only unless `--write`. Only one writer at a time (`.handoff/write.lock`; a second one fails fast).
-- `auto` picks the agent from the role's tier (`requirement`, `architecture` = deep; others = standard) using the machine's priority list. On a quota/login/missing/timeout error it moves on to the next agent; the answer then ends with `agent: <name>`. A named agent moves on only with `--fallback` (kit 1.1.0 does not print `agent:` then; `--json` names it).
+- `auto` picks the agent from the role's tier (`requirement`, `architecture` = deep; others = standard) using the machine's priority list. On a quota/login/missing/timeout error it moves on to the next agent; the answer then ends with `agent: <name>`. A named agent moves on only with `--fallback`.
 - `--role <name>`: orchestrator, requirement, architecture, reviewer, testing, backend-dotnet, frontend-react, database, workflow-feature, workflow-bugfix, workflow-code-review, workflow-cicd-review (`--list-roles` prints them).
 - `--diff` appends the changed files to the brief (secret-looking files are left out).
 - `--model <id>`, `--effort <lvl>`, `--timeout <s>` (default 900), `--json` (adds model, seconds, tokens).
@@ -63,7 +63,7 @@ Delegate heavy reading, long loops, or when an independent opinion is wanted. Do
 - Workers cite `file:line` and how they checked. Verify each finding before acting on it.
 - Exit 4: the worker waits. Its answer ends with `needs: allow <server>/<tool>` or `needs: answer <question>`. Approve a tool yourself only if it just reads (search, docs, list) and fits the task; anything that writes, deploys, deletes, spends money or touches data: ask the user. Answer a question from the project if you can, else ask the user. Resume with `delegate.py <agent> "<answer or: approved, continue>" --session <id> [--allow <server>/<tool>]`.
 - Exit 5: no worker left. Do the task yourself and tell the user which agents are out and until when (the answer lists them).
-- Exit 6 (kit newer than 1.1.0; 1.1.0 itself still exits 0 here, so always read the text after `--- review`): the worker is done, but the review did not run or did not finish, or there was no change to review; the text after `--- review` says why. If there is a change, call another reviewer (`auto "..." --role reviewer --diff`), resume it if it ends with `needs:`, or read the diff yourself. A review that ran keeps exit 0, whatever it found.
+- Exit 6 (kit 1.2.0 or newer; an older one exits 0 here, so upgrade it): the worker is done, but the review did not run or did not finish, or there was no change to review; the text after `--- review` says why. If there is a change, call another reviewer (`auto "..." --role reviewer --diff`), resume it if it ends with `needs:`, or read the diff yourself. A review that ran keeps exit 0, whatever it found.
 - Exit 2: another worker holds the write lock.
 
 ## 5. Handoff
