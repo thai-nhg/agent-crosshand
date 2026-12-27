@@ -302,7 +302,9 @@ class Config(Sandbox):
 
     def test_a_broken_file_is_reported_and_never_overwritten(self):
         good = json.dumps(self.GOOD)
-        for raw in ((good[:-1] + ",}").encode(), good.encode("utf-16"), b"[]", b"", b'{"custom": ["x"]}', b'{"tiers": "x"}', b'{"custom": {"kimi": "x"}}'):
+        for raw in ((good[:-1] + ",}").encode(), good.encode("utf-16"), b"[]", b"", b'{"custom": ["x"]}', b'{"tiers": "x"}', b'{"custom": {"kimi": "x"}}',
+                    b'{"tiers": {"standard": [{"agent": "kiro"}]}}', b'{"tiers": {"standard": [["kiro", null]]}}',
+                    b'{"tiers": {"standard": [["kiro", ["m1"], null]]}}', b'{"tiers": {"standard": null}}'):
             delegate.CONFIG.write_bytes(raw)
             for script, argv in (("delegate.py", ("kiro", "x")), ("delegate.py", ("kiro", "x", "--dry-run")), ("probe.py", ()), ("panel.py", ("--overview",))):
                 r = py(KIT / "scripts" / script, *argv, cwd=self.root, env={**os.environ, "PATH": ""})
