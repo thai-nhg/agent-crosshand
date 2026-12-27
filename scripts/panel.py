@@ -4,12 +4,15 @@ Usage: uv run <path>/panel.py [--port N] [--no-browser] [--overview]   (run it f
 --overview prints a text summary (agents, tier lists, last calls) and exits without starting the server.
 Serves on 127.0.0.1 only (port 2310, or a free one if busy), behind a random token in the URL. Ctrl+C stops it.
 Edits go to ~/.agent-crosshand/agents.json; the log is read from ./.handoff/log.jsonl.
+The Room tab shows and steers the room room.py runs in this folder: GET /api/room, POST /api/room {action: send|resume|stop|seen|forget}.
 """
 import argparse
 import http.server
 import json
 import re
 import secrets
+import shutil
+import sqlite3
 import sys
 import time
 import urllib.parse
@@ -19,6 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import delegate  # noqa: E402
 import probe  # noqa: E402
+import room  # noqa: E402
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,29}$")
 TRANSCRIPT = re.compile(r"^\d{8}T\d{6}-[a-z0-9_-]+-\d+\.log$")  # names made by delegate.keep_transcript
@@ -117,6 +121,29 @@ def read_activity(query: dict) -> list[dict]:
     return out
 
 
+def room_action(body: dict) -> dict:
+    """What the user does in the Room tab; returns the new snapshot."""
+    act, r = body.get("action"), room.need_open()
+    if act == "forget":
+        room.box.forget(room.memory_dir(), str(body.get("name", "")))
+    elif act not in ("send", "resume", "stop", "seen"):
+        raise ValueError("unknown action")
+    elif not r:
+        raise ValueError("no open room")
+    elif act == "send":
+        room.box.send(room.db_path(), r["id"], "user", str(body.get("to", "")), str(body.get("text", "")), reply=True)
+    elif act == "resume":
+        room.resume()
+    elif act == "stop":
+        room.stop()
+    else:
+        ids = body.get("ids")
+        if not isinstance(ids, list) or not all(type(i) is int for i in ids):
+            raise ValueError("ids: a list of message ids")
+        room.seen(ids)
+    return room.snapshot()
+
+
 def usage(log: list[dict], now: float) -> dict:
     """agent -> {today, week: {calls, input, output}} from the log."""
     day, out = time.strftime("%Y-%m-%d", time.localtime(now)), {}
@@ -143,12 +170,26 @@ def resumable(log: list[dict], cool: dict, now: float) -> list[dict]:
             for r in out[-5:][::-1]]
 
 
+def agents_here(cfg: dict, tiers: dict) -> list[str]:
+    """The agents on PATH right now, in the order of the priority lists."""
+    known = {*delegate.BUILTIN, *cfg["custom"]}
+    order = dict.fromkeys([row[0] for rows in tiers.values() for row in rows if row[0] in known] + [*delegate.BUILTIN, *cfg["custom"]])
+    return [a for a in order if shutil.which(delegate.executable(a, cfg))]
+
+
+def orchestrator(running: list[dict], log: list[dict]) -> str | None:
+    """Who calls the workers: the callers of the running ones, else of the last call, else who opened this panel."""
+    now = dict.fromkeys(r["caller"] for r in running if r.get("caller"))
+    return " + ".join(now) or (log[-1].get("caller") if log else None) or delegate.caller()
+
+
 def state() -> dict:
     cfg = delegate.load_config()
+    defaults, running = delegate.default_tiers(cfg), delegate.read_running()
     log, now, cool = delegate.read_log(), time.time(), delegate.cooling()
-    return {**cfg, "defaults": delegate.default_tiers(cfg), "builtin": list(delegate.BUILTIN),
+    return {**cfg, "defaults": defaults, "here": agents_here(cfg, cfg["tiers"] or defaults), "orchestrator": orchestrator(running, log), "builtin": list(delegate.BUILTIN),
             "efforts": list(delegate.EFFORTS), "tier_names": list(delegate.TIERS), "log": log,
-            "running": delegate.read_running(), "now": now, "usage": usage(log, now),
+            "running": running, "now": now, "usage": usage(log, now),
             "cooling": {f"{a}|{m or ''}": c for (a, m), c in cool.items()}, "resumable": resumable(log, cool, now),
             "health": {a: e.get("auth", "unknown") for a, e in cfg["detected"].items()}, "login_cmd": probe.LOGIN_CMD,
             "update": delegate.update_notice(),
@@ -229,6 +270,11 @@ def make_server(token: str, port: int = 0) -> http.server.HTTPServer:
                 return self.send(200, state())
             if path == "/api/running":
                 return self.send(200, delegate.read_running())
+            if path == "/api/room":
+                try:
+                    return self.send(200, room.snapshot())
+                except sqlite3.Error as e:
+                    return self.send(503, {"error": f"room.db: {e}"})
             if path == "/api/activity":
                 try:
                     return self.send(200, read_activity(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)))
@@ -263,10 +309,14 @@ def make_server(token: str, port: int = 0) -> http.server.HTTPServer:
                     delegate.save_config(cfg)
                 elif path == "/api/probe":
                     probe.probe()
+                elif path == "/api/room":
+                    return self.send(200, room_action(body))
                 else:
                     return self.send(404, {"error": "not found"})
             except ValueError as e:
                 return self.send(400, {"error": str(e)})
+            except sqlite3.Error as e:
+                return self.send(503, {"error": f"room.db: {e}"})
             self.send(200, state())
 
     class Server(http.server.HTTPServer):
@@ -506,6 +556,27 @@ tr.err-detail:hover td, tr.err-detail td { background: none; }
 .tokbar i::before { content: ""; display: block; height: 100%; width: var(--w); background: var(--accent); border-radius: inherit; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px; }
 
+/* room */
+.room-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
+.room-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.room-goal { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; }
+.msgs { height: clamp(260px, 56vh, 620px); overflow-y: auto; padding: 4px 14px 12px; }
+.msg { padding: 9px 0; border-bottom: 1px solid var(--line); }
+.msg:last-child { border-bottom: 0; }
+.msg-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); flex-wrap: wrap; }
+.msg-head strong { color: var(--text); }
+.msg-head .when { margin-left: auto; color: var(--faint); font-variant-numeric: tabular-nums; }
+.msg-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; margin-top: 2px; }
+.msg.mine { border-left: 2px solid var(--accent); padding-left: 10px; margin-left: -12px; }
+.composer { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: end; padding: 10px 14px; border-top: 1px solid var(--line); }
+.composer textarea { min-height: 34px; height: 34px; font: inherit; font-size: 13px; max-height: 160px; }
+#room-map .topo { height: 330px; }
+#room-map .n { cursor: default; }
+.note .row { justify-content: space-between; min-height: 30px; }
+.mem { padding: 8px 8px 8px 14px; font-size: 13px; }
+.mem summary { cursor: pointer; overflow-wrap: anywhere; }
+.mem .msg-text { font-size: 13px; }
+
 /* map (topology) */
 .map-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
 .map-wrap.has-side { grid-template-columns: minmax(0, 1fr) 300px; }
@@ -565,7 +636,7 @@ tr.err-detail:hover td, tr.err-detail td { background: none; }
 .calls .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 footer.foot { margin-top: 28px; display: flex; gap: 6px 18px; flex-wrap: wrap; color: var(--faint); font-size: 12px; }
-footer.foot code { color: var(--muted); }
+footer.foot code { color: var(--muted); overflow-wrap: anywhere; }
 
 /* toast */
 #toast { position: fixed; left: 50%; bottom: 20px; transform: translate(-50%, 16px); opacity: 0; pointer-events: none; z-index: var(--z-toast);
@@ -575,8 +646,8 @@ footer.foot code { color: var(--muted); }
 #toast.bad { background: var(--bad); color: #fff; }
 
 @media (max-width: 760px) {
-  .top .tabs { order: 3; width: 100%; margin-right: 0; }
-  .top .tabs button { flex: 1; justify-content: center; }
+  .top .tabs { order: 3; width: 100%; margin-right: 0; overflow-x: auto; }
+  .top .tabs button { flex: 1 0 auto; justify-content: center; padding: 5px 9px; }
   .agent-row { grid-template-columns: 10px 1fr auto; }
   .agent-row .path { grid-column: 2 / -1; grid-row: 2; }
   .agent-row .efforts { display: none; }
@@ -590,6 +661,7 @@ footer.foot code { color: var(--muted); }
   .tier-row > :nth-child(6) { grid-area: 3 / 2 / 4 / 4; }
   .add-body { grid-template-columns: 1fr; }
   .map-wrap.has-side { grid-template-columns: 1fr; }
+  .room-grid { grid-template-columns: 1fr; }
   .two { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before { transition: none !important; animation: none !important; } }
@@ -602,6 +674,7 @@ footer.foot code { color: var(--muted); }
     <nav class="seg tabs" role="tablist" aria-label="Mục">
       <button role="tab" data-tab="map" aria-selected="true">Sơ đồ <span class="count" id="count-map"></span></button>
       <button role="tab" data-tab="run" aria-selected="false">Đang chạy <span class="count" id="count-run"></span></button>
+      <button role="tab" data-tab="room" aria-selected="false">Phòng <span class="count" id="count-room"></span></button>
       <button role="tab" data-tab="agents" aria-selected="false">Agents <span class="count" id="count-agents"></span></button>
       <button role="tab" data-tab="tiers" aria-selected="false">Ưu tiên <span class="count" id="count-tiers"></span></button>
       <button role="tab" data-tab="log" aria-selected="false">Log <span class="count" id="count-log"></span></button>
@@ -619,6 +692,7 @@ footer.foot code { color: var(--muted); }
 
   <section id="map" class="stack" role="tabpanel"></section>
   <section id="run" class="stack" role="tabpanel" hidden></section>
+  <section id="room" class="stack" role="tabpanel" hidden></section>
   <section id="agents" class="stack" role="tabpanel" hidden></section>
   <section id="tiers" class="stack" role="tabpanel" hidden></section>
   <section id="log" class="stack" role="tabpanel" hidden></section>
@@ -644,7 +718,7 @@ const EN = {
   "lỗi liên tiếp": "repeated errors", "nguội": "cooling", ", còn ": ", ", "chưa đăng nhập": "not logged in", "đang chạy": "running",
   "sẵn sàng (probe lỗi)": "ready (probe error)", "sẵn sàng": "ready", "sẵn sàng · login chưa rõ": "ready · login unknown",
   "không có trên máy": "not on this machine", "xong ": "done ",
-  "Sơ đồ: Claude Code gọi các agent": "Map: Claude Code calls the agents", "Hiện model": "Show models", "Hiện": "Show", "Tự động": "Auto",
+  "Sơ đồ: các agent được gọi": "Map: the agents that are called", "Hiện model": "Show models", "Hiện": "Show", "Tự động": "Auto",
   "Chỉ model của agent đang chạy hoặc đang chọn": "Only the models of running or selected agents",
   "Phóng to": "Zoom in", "Thu nhỏ": "Zoom out", "Vừa khung": "Fit", "Sơ đồ worker": "Worker map", "Lỗi / nguội": "Error / cooling",
   "Chuyển agent": "Agent switch", " đang chạy · ": " running · ", " lỗi": " errors", " · đang chạy": " · running",
@@ -676,6 +750,20 @@ const EN = {
   "có thể tiếp tục": "can resume",
   "Chép lệnh mở lại phiên này trong CLI gốc. Mở lại là tiếp tục cuộc trò chuyện: gõ gì worker sẽ làm tiếp.": "Copy the command that reopens this session in its own CLI. Reopening continues the conversation: whatever you type, the worker acts on.",
   "Mở phiên": "Open session", "Lọc theo việc ": "Filter by task ", "Tất cả": "All", "Phiên ": "Session ", "(không role)": "(no role)",
+  "Phòng": "Room", "Phòng ": "Room ", "đang mở": "open", "đang đóng": "closing", "đã đóng": "closed", "tạm dừng": "paused",
+  "Chưa có phòng nào": "No room yet", "Mở trong Claude Code: ": "Open one in Claude Code: ", " hoặc trong terminal: ": " or in a terminal: ",
+  "Dừng phòng": "Stop the room", "Đóng các cửa sổ agent của phòng này?": "Close the agent windows of this room?", "Đã dừng phòng.": "Room stopped.",
+  "Tin nhắn": "Messages", " tin": " messages", "Chưa có tin nào.": "No messages yet.", "tự chuyển": "auto-forwarded", "chưa đọc": "unread",
+  "Gửi tới": "Send to", "Nhắn cho agent": "Message to the agent", "Gửi": "Send", "Đã xếp hàng, agent nhận khi rảnh.": "Queued, the agent gets it when idle.",
+  "Agent trong phòng": "Members", "trưởng phòng": "lead", "được ghi": "may write",
+  "đang mở CLI": "starting", "đang làm": "working", "rảnh": "idle", "chờ bạn duyệt": "waits for you", "đã thoát": "left", "model chưa rõ": "model not known yet",
+  " tin đang chờ": " waiting messages", "Bộ nhớ chung": "Shared memory", "Trống.": "Empty.", "Căn cứ: ": "Basis: ", "Xoá mục nhớ này?": "Delete this entry?",
+  " đang hỏi quyền: trả lời trong cửa sổ của nó.": " asks for a permission: answer in its window.",
+  " không nhận tin mới: xem cửa sổ của nó (ô nhập phải trống).": " does not take new messages: look at its window (the input box must be empty).",
+  "Đã hết số tin cho phép.": "The message limit is reached.", "Cho tiếp": "Allow more",
+  "Mọi agent đều rảnh nhưng chưa ai báo kết quả: nhắn trưởng phòng hoặc dừng phòng.": "Every agent is idle and nobody reported the result: write to the lead, or stop the room.",
+  "Hub đã tắt. Dừng phòng để dọn dẹp.": "The hub is not running. Stop the room to clean up.",
+  " gửi tin cho bạn.": " wrote to you.", "Đã xem": "Seen",
   "Gần nhất": "Recent", " lần": " calls", "Lúc": "Time", "Giây": "Seconds", "Theo agent / model": "By agent / model", "Theo role": "By role",
 };
 const T = s => (LANG === "en" && EN[s]) || s;
@@ -726,7 +814,7 @@ const LOCALE = LANG === "en" ? "en-US" : "vi-VN";
 const fmt = n => Math.round(n).toLocaleString(LOCALE);
 const short = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(Math.round(n));
 const dur = s => s < 60 ? fmt(s) + T(" giây") : s < 3600 ? (s / 60).toFixed(1) + T(" phút") : (s / 3600).toFixed(1) + T(" giờ");
-function agentsKnown() { return [...S.builtin, ...Object.keys(S.custom)]; }
+function agentsKnown() { return [...new Set([...S.here, ...S.builtin, ...Object.keys(S.custom)])]; }
 function effortsFor(a) { return (S.detected[a] && S.detected[a].efforts) || S.efforts; }
 function saved() { return JSON.parse(JSON.stringify(S.tiers || S.defaults)); }
 function load(st, keepDraft) {
@@ -840,7 +928,7 @@ async function poll() {
 }
 setInterval(poll, 2000);
 
-/* map: Claude Code -> agents -> models as inline SVG. Node state precedence error > active > recent > healthy > idle
+/* map: the orchestrator -> agents -> models as inline SVG. Node state precedence error > active > recent > healthy > idle
    (as OmniRoute's edgeStyles). Rebuilt only when its data changes; countdowns tick in place. View only. */
 const NS = "http://www.w3.org/2000/svg";
 function sv(tag, attrs, ...kids) {
@@ -853,7 +941,7 @@ function sv(tag, attrs, ...kids) {
   return e;
 }
 const NW = 184, NH = 60, GAP = 36, ROW = 200, CHIP = 24;
-let mapView = null, mapBox = null, mapMoved = false, mapSig = "", mapSel = null, mapDragged = false;
+let mapCanvas = null, mapSig = "", mapSel = null, mapDragged = false;
 let modelsMode = "auto";
 try { modelsMode = localStorage.getItem("panel-models") || "auto"; } catch (e) {}
 const epoch = ts => ts ? new Date(ts).getTime() / 1000 : null;  // log ts is local time without a zone
@@ -881,7 +969,7 @@ function agentState(a) {
   if (run.length) return { s: "active", text: T("đang chạy") + (run.length > 1 ? " ×" + run.length : "") + (run[0].label ? " · " + run[0].label : "") };
   const last = S.log.filter(r => r.agent === a && r.exit_code === 0).pop(), t = last && epoch(last.ts);
   if (t && now - t < 1800) return { s: "recent", text: T("xong ") + ago(now - t) };
-  if (d) return { s: "healthy", text: d.error ? T("sẵn sàng (probe lỗi)") : d.auth === "ok" ? T("sẵn sàng") : T("sẵn sàng · login chưa rõ") };
+  if (d || S.here.includes(a)) return { s: "healthy", text: !d ? T("sẵn sàng · login chưa rõ") : d.error ? T("sẵn sàng (probe lỗi)") : d.auth === "ok" ? T("sẵn sàng") : T("sẵn sàng · login chưa rõ") };
   return { s: "idle", text: T("không có trên máy") };
 }
 function modelsOf(a) {
@@ -905,29 +993,15 @@ function fallbacks() {  // agent a failed, agent b took over: from failed[] of t
   }
   return Object.values(out);
 }
-function applyView() {
-  const svg = $("topo-svg");
-  if (svg && mapView) svg.setAttribute("viewBox", [mapView.x, mapView.y, mapView.w, mapView.h].join(" "));
-}
-function fitView() {
-  if (!mapBox) return;
-  mapView = { x: mapBox.x - 40, y: mapBox.y - 30, w: mapBox.w + 80, h: mapBox.h + 60 }; mapMoved = false; applyView();
-}
-function zoom(f) {
-  if (!mapView) return;
-  const cx = mapView.x + mapView.w / 2, cy = mapView.y + mapView.h / 2;
-  mapView = { w: mapView.w * f, h: mapView.h * f, x: cx - mapView.w * f / 2, y: cy - mapView.h * f / 2 }; mapMoved = true; applyView();
-}
-function selectAgent(a) { if (mapDragged) return; mapSel = mapSel === a ? null : a; mapSig = ""; renderMap(); }
-function mapShell() {
-  const svg = sv("svg", { id: "topo-svg", role: "group", "aria-label": T("Sơ đồ: Claude Code gọi các agent") });
-  const topo = el("div", { class: "topo", id: "topo" }, svg,
-    el("div", { class: "seg topo-models", role: "radiogroup", "aria-label": T("Hiện model") }, el("span", { class: "lbl" }, "Model"),
-      [["on", T("Hiện")], ["auto", T("Tự động")], ["off", T("Ẩn")]].map(([m, t]) => el("button", { role: "radio", "aria-checked": String(modelsMode === m),
-        title: m === "auto" ? T("Chỉ model của agent đang chạy hoặc đang chọn") : null,
-        onclick: e => { modelsMode = m; try { localStorage.setItem("panel-models", m); } catch (x) {}
-          e.currentTarget.parentNode.querySelectorAll("[role=radio]").forEach(b => b.setAttribute("aria-checked", String(b === e.currentTarget)));
-          mapSig = ""; renderMap(); } }, t))),
+function canvas(svg, ...over) {  // an SVG that can be dragged and zoomed; size(w, h) after each drawing
+  let view = null, box = null, moved = false;
+  const applyView = () => svg.setAttribute("viewBox", [view.x, view.y, view.w, view.h].join(" "));
+  const fitView = () => { if (box) { view = { x: -40, y: -30, w: box.w + 80, h: box.h + 60 }; moved = false; applyView(); } };
+  const zoom = f => {
+    if (!view) return;
+    view = { w: view.w * f, h: view.h * f, x: view.x + view.w * (1 - f) / 2, y: view.y + view.h * (1 - f) / 2 }; moved = true; applyView();
+  };
+  const topo = el("div", { class: "topo" }, svg, ...over,
     el("div", { class: "topo-tools" },
       el("button", { class: "icon-btn", "aria-label": T("Phóng to"), title: T("Phóng to"), onclick: () => zoom(0.8) }, icon("plus")),
       el("button", { class: "icon-btn", "aria-label": T("Thu nhỏ"), title: T("Thu nhỏ"), onclick: () => zoom(1.25) }, icon("minus")),
@@ -935,8 +1009,8 @@ function mapShell() {
   // drag to pan; a drag that started on a node does not also select it
   let drag = null;
   topo.addEventListener("pointerdown", e => {
-    if (e.button !== 0 || e.target.closest("button") || !mapView) return;
-    drag = { x: e.clientX, y: e.clientY, v: { ...mapView }, moved: false };
+    if (e.button !== 0 || e.target.closest("button") || !view) return;
+    drag = { x: e.clientX, y: e.clientY, v: { ...view }, moved: false };
   });
   topo.addEventListener("pointermove", e => {
     if (!drag) return;
@@ -944,21 +1018,57 @@ function mapShell() {
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     if (!drag.moved) { drag.moved = true; topo.setPointerCapture(e.pointerId); topo.classList.add("dragging"); }
     const k = Math.max(drag.v.w / topo.clientWidth, drag.v.h / topo.clientHeight);
-    mapView = { ...drag.v, x: drag.v.x - dx * k, y: drag.v.y - dy * k }; mapMoved = true; applyView();
+    view = { ...drag.v, x: drag.v.x - dx * k, y: drag.v.y - dy * k }; moved = true; applyView();
   });
   const end = () => {
     if (drag && drag.moved) { mapDragged = true; setTimeout(() => { mapDragged = false; }, 0); }
     drag = null; topo.classList.remove("dragging");
   };
   topo.addEventListener("pointerup", end); topo.addEventListener("pointercancel", end);
-  new ResizeObserver(() => { if (!mapMoved) fitView(); }).observe(topo);
+  new ResizeObserver(() => { if (!moved) fitView(); }).observe(topo);
+  return { topo, size(w, h) {
+    const grew = !box || box.w !== w || box.h !== h;
+    box = { w, h };
+    if (!view || (grew && !moved)) fitView();
+  } };
+}
+/* the pieces both maps draw: the orchestrator on top, one row of agents at y = row, small labels under an agent */
+const mapX = i => i * (NW + GAP), mapW = n => Math.max(1, n) * (NW + GAP) - GAP;
+const mapEdge = (W, x, row, s) => sv("path", { class: "e s-" + s,
+  d: `M${W / 2} ${NH} C${W / 2} ${(NH + row) / 2} ${x + NW / 2} ${(NH + row) / 2} ${x + NW / 2} ${row}` });
+const mapOrch = (W, name, running) => sv("g", { class: "n orch" },
+  sv("rect", { class: "box", x: (W - NW) / 2, y: 0, width: NW, height: NH, rx: 12 }),
+  sv("text", { class: "t", x: (W - NW) / 2 + 16, y: 25 }, cut(name || "orchestrator", 18)),
+  sv("text", { class: "s", x: (W - NW) / 2 + 16, y: 44 }, (name ? "orchestrator · " : "") + running + T(" đang chạy")));
+const mapNode = (x, row, s, name, title, attrs, ...sub) => sv("g", { class: "n s-" + s, ...attrs }, sv("title", {}, title),
+  sv("rect", { class: "ring", x: x - 4, y: row - 4, width: NW + 8, height: NH + 8, rx: 15 }),
+  sv("rect", { class: "box", x, y: row, width: NW, height: NH, rx: 12 }),
+  sv("text", { class: "t", x: x + 16, y: row + 25 }, cut(name, 18)),
+  sv("circle", { class: "dot-s", cx: x + NW - 18, cy: row + 20, r: 5 }), sv("text", { class: "s", x: x + 16, y: row + 44 }, ...sub));
+function mapLabels(x, row, list) {  // [text, class, tooltip]
+  return list.length ? [sv("line", { class: "stem", x1: x + NW / 2, y1: row + NH, x2: x + NW / 2, y2: row + NH + 14 }),
+    ...list.map(([text, cls, tip], j) => sv("g", { class: "m " + cls }, sv("title", {}, tip),
+      sv("rect", { x: x + 14, y: row + NH + 14 + j * CHIP, width: NW - 28, height: 20, rx: 10 }),
+      sv("text", { x: x + NW / 2, y: row + NH + 28 + j * CHIP, "text-anchor": "middle" }, text)))] : [];
+}
+const mapBottom = (row, labels) => row + NH + (labels ? 14 + (labels - 1) * CHIP + 20 : 0);
+function selectAgent(a) { if (mapDragged) return; mapSel = mapSel === a ? null : a; mapSig = ""; renderMap(); }
+function mapShell() {
+  const svg = sv("svg", { id: "topo-svg", role: "group", "aria-label": T("Sơ đồ: các agent được gọi") });
+  mapCanvas = canvas(svg,
+    el("div", { class: "seg topo-models", role: "radiogroup", "aria-label": T("Hiện model") }, el("span", { class: "lbl" }, "Model"),
+      [["on", T("Hiện")], ["auto", T("Tự động")], ["off", T("Ẩn")]].map(([m, t]) => el("button", { role: "radio", "aria-checked": String(modelsMode === m),
+        title: m === "auto" ? T("Chỉ model của agent đang chạy hoặc đang chọn") : null,
+        onclick: e => { modelsMode = m; try { localStorage.setItem("panel-models", m); } catch (x) {}
+          e.currentTarget.parentNode.querySelectorAll("[role=radio]").forEach(b => b.setAttribute("aria-checked", String(b === e.currentTarget)));
+          mapSig = ""; renderMap(); } }, t))));
   $("map").replaceChildren(el("div", { class: "map-wrap", id: "map-wrap" },
     el("div", { class: "card" },
       el("div", { class: "card-head" },
         el("div", { class: "grow" }, el("h2", {}, T("Sơ đồ worker")), el("p", { class: "sub", id: "map-sum" })),
         el("div", { class: "legend" }, [["active", T("Đang chạy")], ["recent", T("Vừa xong")], ["error", T("Lỗi / nguội")], ["fb", T("Chuyển agent")]]
           .map(([k, t]) => el("span", {}, el("i", { class: "l-" + k, "aria-hidden": "true" }), t)))),
-      topo),
+      mapCanvas.topo),
     el("div", { id: "map-side", hidden: true })));
 }
 function tick() {  // countdowns, every poll, without rebuilding the map
@@ -967,47 +1077,36 @@ function tick() {  // countdowns, every poll, without rebuilding the map
 }
 function renderMap() {
   if (!S || $("map").hidden) return;
-  if (!$("topo")) { mapShell(); mapSig = ""; }
-  const agents = agentsKnown(), states = Object.fromEntries(agents.map(a => [a, agentState(a)]));
+  if (!mapCanvas) { mapShell(); mapSig = ""; }
+  const agents = [...new Set([...S.here, ...S.running.map(r => r.agent)])], states = Object.fromEntries(agents.map(a => [a, agentState(a)]));
   const fb = fallbacks();
   const nErr = agents.filter(a => states[a].s === "error").length;
   $("count-map").textContent = nErr || ""; $("count-map").className = "count" + (nErr ? " bad" : "");
-  const sig = JSON.stringify([states, fb.map(x => x.a + x.b + x.tips.length), modelsMode, mapSel, S.running.map(r => r.agent + r.model), S.usage, S.resumable]);
+  const sig = JSON.stringify([states, fb.map(x => x.a + x.b + x.tips.length), modelsMode, mapSel, S.orchestrator, S.running.map(r => r.agent + r.model), S.usage, S.resumable]);
   if (sig === mapSig) return tick();
   mapSig = sig;
   $("map-sum").textContent = S.running.length + T(" đang chạy · ") + nErr + T(" lỗi");
-  const W = agents.length * (NW + GAP) - GAP, ox = (W - NW) / 2;
-  const x0 = a => agents.indexOf(a) * (NW + GAP);
+  const W = mapW(agents.length), x0 = a => mapX(agents.indexOf(a));
   const show = a => modelsMode === "on" || (modelsMode === "auto" && (states[a].s === "active" || a === mapSel));
   const edges = [], nodes = [], chips = [], arcs = [];
   let bottom = ROW + NH;
   for (const a of agents) {
-    const x = x0(a), st = states[a], cx = x + NW / 2;
-    edges.push(sv("path", { class: "e s-" + st.s, d: `M${W / 2} ${NH} C${W / 2} ${(NH + ROW) / 2} ${cx} ${(NH + ROW) / 2} ${cx} ${ROW}` }));
-    const sub = sv("text", { class: "s", x: x + 16, y: ROW + 44 }, cut(st.text, st.until ? 18 : 26),
-      st.until ? sv("tspan", { "data-until": st.until }, clock(st.until - Date.now() / 1000)) : null);
-    nodes.push(sv("g", { class: "n s-" + st.s + (a === mapSel ? " sel" : ""), tabindex: 0, role: "button", "data-agent": a,
-      "aria-label": a + ": " + STATE_LABEL[st.s] + ", " + st.text + (st.until ? clock(st.until - Date.now() / 1000) : ""),
+    const x = x0(a), st = states[a];
+    edges.push(mapEdge(W, x, ROW, st.s));
+    nodes.push(mapNode(x, ROW, st.s, a, a + " · " + STATE_LABEL[st.s], { class: "n s-" + st.s + (a === mapSel ? " sel" : ""), tabindex: 0, role: "button",
+      "data-agent": a, "aria-label": a + ": " + STATE_LABEL[st.s] + ", " + st.text + (st.until ? clock(st.until - Date.now() / 1000) : ""),
       "aria-pressed": String(a === mapSel),
       onclick: () => selectAgent(a), onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectAgent(a); } } },
-      sv("title", {}, a + " · " + STATE_LABEL[st.s]),
-      sv("rect", { class: "ring", x: x - 4, y: ROW - 4, width: NW + 8, height: NH + 8, rx: 15 }),
-      sv("rect", { class: "box", x, y: ROW, width: NW, height: NH, rx: 12 }),
-      sv("text", { class: "t", x: x + 16, y: ROW + 25 }, cut(a, 18)),
-      sv("circle", { class: "dot-s", cx: x + NW - 18, cy: ROW + 20, r: 5 }), sub));
+      cut(st.text, st.until ? 18 : 26), st.until ? sv("tspan", { "data-until": st.until }, clock(st.until - Date.now() / 1000)) : null));
     if (!show(a)) continue;
     const ms = modelsOf(a), runM = S.running.filter(r => r.agent === a).map(r => r.model || T("mặc định"));
     const list = ms.length > 6 ? [...ms.slice(0, 5), "+" + (ms.length - 5) + " model"] : ms;
-    if (list.length) chips.push(sv("line", { class: "stem", x1: cx, y1: ROW + NH, x2: cx, y2: ROW + NH + 14 }));
-    list.forEach((m, j) => {
-      const y = ROW + NH + 14 + j * CHIP, cool = (S.cooling || {})[a + "|" + (m === T("mặc định") ? "" : m)];
-      const on = runM.includes(m), bad = cool && cool.until > Date.now() / 1000;
-      chips.push(sv("g", { class: "m" + (on ? " on" : bad ? " bad" : "") },
-        sv("title", {}, m + (on ? T(" · đang chạy") : bad ? T(" · nguội tới ") + hhmm(cool.until) : "")),
-        sv("rect", { x: x + 14, y, width: NW - 28, height: 20, rx: 10 }),
-        sv("text", { x: cx, y: y + 14, "text-anchor": "middle" }, (on ? "▶ " : bad ? "✗ " : "") + cut(m, 22))));
-      bottom = Math.max(bottom, y + 20);
-    });
+    chips.push(...mapLabels(x, ROW, list.map(m => {
+      const cool = (S.cooling || {})[a + "|" + (m === T("mặc định") ? "" : m)], on = runM.includes(m), bad = cool && cool.until > Date.now() / 1000;
+      return [(on ? "▶ " : bad ? "✗ " : "") + cut(m, 22), on ? "on" : bad ? "bad" : "",
+        m + (on ? T(" · đang chạy") : bad ? T(" · nguội tới ") + hhmm(cool.until) : "")];
+    })));
+    bottom = Math.max(bottom, mapBottom(ROW, list.length));
   }
   for (const f of fb) {  // above the agent row, from the agent that failed to the one that took over
     if (!agents.includes(f.a) || !agents.includes(f.b)) continue;
@@ -1016,20 +1115,13 @@ function renderMap() {
     arcs.push(sv("g", {}, sv("title", {}, f.tips.slice(-5).join("\n") + (f.tips.length > 5 ? "\n(" + f.tips.length + T(" lần trong 24 giờ)") : "")),
       sv("path", { class: "fb", d, "marker-end": "url(#arr)" }), sv("path", { class: "fb-hit", d })));
   }
-  const orch = sv("g", { class: "n orch" },
-    sv("rect", { class: "box", x: ox, y: 0, width: NW, height: NH, rx: 12 }),
-    sv("text", { class: "t", x: ox + 16, y: 25 }, "Claude Code"),
-    sv("text", { class: "s", x: ox + 16, y: 44 }, "orchestrator · " + S.running.length + T(" đang chạy")));
   const focused = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.agent;
   $("topo-svg").replaceChildren(
     sv("defs", {}, sv("marker", { id: "arr", viewBox: "0 0 10 10", refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" },
       sv("path", { class: "arr", d: "M0 0L10 5L0 10z" }))),
-    ...edges, ...arcs, orch, ...nodes, ...chips);
+    ...edges, ...arcs, mapOrch(W, S.orchestrator, S.running.length), ...nodes, ...chips);
   if (focused) { const n = document.querySelector('#topo-svg [data-agent="' + CSS.escape(focused) + '"]'); if (n) n.focus(); }
-  const box = { x: 0, y: 0, w: Math.max(W, NW), h: bottom };
-  const grew = !mapBox || box.w !== mapBox.w || box.h !== mapBox.h;
-  mapBox = box;
-  if (!mapView || (grew && !mapMoved)) fitView();
+  mapCanvas.size(W, bottom);
   renderSide();
 }
 function renderSide() {
@@ -1212,6 +1304,100 @@ function renderTiers() {
         }) }, T("Lưu")))));
 }
 
+/* room: the snapshot of room.py, polled. The chat box and the composer stay in place; only their content is replaced */
+let RM = null, roomSig = "";
+const STATE = { starting: ["idle", T("đang mở CLI")], busy: ["active", T("đang làm")], idle: ["healthy", T("rảnh")], blocked: ["recent", T("chờ bạn duyệt")],
+  exited: ["error", T("đã thoát")], closed: ["idle", T("đã đóng")] };
+let roomCanvas = null;
+function roomMap(members, caller) {
+  const svg = $("room-svg"), row = 140, W = mapW(members.length);
+  const labels = members.map(m => [[(m.state === "busy" ? "▶ " : "") + cut(m.model || T("model chưa rõ"), 22), m.state === "busy" ? "on" : "", m.model || T("model chưa rõ")],
+    ...[m.lead && T("trưởng phòng"), m.writer && T("được ghi"), m.waiting && m.waiting + T(" tin đang chờ")].filter(Boolean).map(x => [x, "", x])]);
+  svg.setAttribute("aria-label", (caller || "orchestrator") + " → " + members.map((m, i) => [m.name, STATE[m.state][1], ...labels[i].map(l => l[2])].join(", ")).join("; "));
+  svg.replaceChildren(...members.map((m, i) => mapEdge(W, mapX(i), row, STATE[m.state][0])), mapOrch(W, caller, members.filter(m => m.state === "busy").length),
+    ...members.map((m, i) => mapNode(mapX(i), row, STATE[m.state][0], m.name, m.name + " · " + STATE[m.state][1], {}, STATE[m.state][1])),
+    ...members.flatMap((m, i) => mapLabels(mapX(i), row, labels[i])));
+  roomCanvas.size(W, mapBottom(row, Math.max(...labels.map(l => l.length))));
+}
+const hm = ts => new Date(ts * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+async function roomDo(body) { RM = await api("/api/room", body); renderRoom(); }
+async function pollRoom() {
+  if (document.hidden) return;
+  try { RM = await api("/api/room"); } catch (x) { return; }
+  renderRoom();
+}
+function roomNeed(n) {
+  const act = (label, fn) => el("button", { class: "btn quiet", onclick: e => busy(e.currentTarget, fn) }, label);
+  const line = (text, btn) => el("div", { class: "row" }, el("span", {}, text), btn);
+  if (n.kind === "permission") return line([el("strong", {}, n.agent), T(" đang hỏi quyền: trả lời trong cửa sổ của nó.")]);
+  if (n.kind === "stuck") return line([el("strong", {}, n.agent), T(" không nhận tin mới: xem cửa sổ của nó (ô nhập phải trống).")]);
+  if (n.kind === "limit") return line(T("Đã hết số tin cho phép."), act(T("Cho tiếp"), () => roomDo({ action: "resume" })));
+  if (n.kind === "stalled") return line(T("Mọi agent đều rảnh nhưng chưa ai báo kết quả: nhắn trưởng phòng hoặc dừng phòng."));
+  if (n.kind === "hub") return line(T("Hub đã tắt. Dừng phòng để dọn dẹp."));
+  return line([el("strong", {}, n.agent), T(" gửi tin cho bạn.")], act(T("Đã xem"), () => roomDo({ action: "seen", ids: [n.id] })));
+}
+function roomSend(e) {
+  e.preventDefault();
+  const t = $("room-text"), btn = $("room-send");
+  if (!t.value.trim()) return t.focus();
+  busy(btn, async () => { await roomDo({ action: "send", to: $("room-to").value, text: t.value }); t.value = ""; say(T("Đã xếp hàng, agent nhận khi rảnh.")); });
+}
+function renderRoom() {
+  const { room: r, members, messages, needs, memory } = RM, open = r && r.status === "open";
+  $("count-room").textContent = needs.length || (open ? members.length : "");
+  $("count-room").className = "count" + (needs.length ? " bad" : open ? " live" : "");
+  const sig = JSON.stringify(RM);
+  if (sig === roomSig) return;
+  roomSig = sig;
+  if (!roomCanvas) { roomCanvas = canvas(sv("svg", { id: "room-svg", role: "img" }));
+    $("room").replaceChildren(el("div", { id: "room-top", class: "stack" }),
+    el("div", { class: "card", id: "room-map" }, el("div", { class: "card-head" }, el("h2", { class: "grow" }, T("Agent trong phòng")),
+      el("div", { class: "legend" }, ["busy", "blocked", "exited"].map(k => el("span", {}, el("i", { class: "l-" + STATE[k][0], "aria-hidden": "true" }), STATE[k][1])))),
+      roomCanvas.topo),
+    el("div", { class: "room-grid" },
+    el("div", { class: "card", id: "room-main" }, el("div", { class: "card-head" }, el("h2", {}, T("Tin nhắn")), el("span", { class: "faint", id: "room-used" })),
+      el("div", { class: "msgs", id: "room-msgs", role: "log", "aria-live": "polite", tabindex: "0", "aria-label": T("Tin nhắn") }),
+      el("form", { class: "composer", id: "room-form", onsubmit: roomSend },
+        el("select", { id: "room-to", "aria-label": T("Gửi tới") }),
+        el("textarea", { id: "room-text", maxlength: "8000", "aria-label": T("Nhắn cho agent"), placeholder: T("Nhắn cho agent"),
+          onkeydown: e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) roomSend(e); } }),
+        el("button", { class: "btn", id: "room-send", type: "submit" }, T("Gửi")))),
+    el("div", { class: "room-side", id: "room-side" }))); }
+  $("room").lastChild.hidden = !r && !memory.length;
+  $("room-main").hidden = $("room-map").hidden = !r;
+  if (r) roomMap(members, r.caller);
+  const status = !r ? "" : r.status === "closed" ? T("đã đóng") : r.status === "closing" ? T("đang đóng") : r.paused ? T("tạm dừng") : T("đang mở");
+  $("room-top").replaceChildren(...(r ? [el("div", { class: "toolbar" },
+    el("div", { class: "row", style: "flex:1;min-width:0;flex-wrap:nowrap" }, el("h2", { style: "white-space:nowrap" }, T("Phòng ") + r.id),
+      el("span", { class: "chip " + (r.paused && open ? "warn" : open ? "ok" : "") }, status), el("span", { class: "room-goal", title: r.goal }, r.goal)),
+    r.status !== "closed" ? el("button", { class: "btn danger", onclick: e => { if (confirm(T("Đóng các cửa sổ agent của phòng này?")))
+      busy(e.currentTarget, async () => { await roomDo({ action: "stop" }); say(T("Đã dừng phòng.")); }); } }, T("Dừng phòng")) : null), needs.length ? el("div", { class: "note warn", role: "status" }, needs.map(roomNeed)) : ""]
+    : [el("div", { class: "card empty" }, el("h2", {}, T("Chưa có phòng nào")), el("p", { class: "sub", style: "margin-top:4px" }, T("Mở trong Claude Code: "),
+      el("code", {}, "/ach-room"), T(" hoặc trong terminal: "), el("code", {}, "room.py start")))]));
+  const openMem = new Set([...document.querySelectorAll(".mem details[open]")].map(d => d.dataset.name));
+  $("room-side").replaceChildren(el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", {}, T("Bộ nhớ chung")), el("span", { class: "faint" }, memory.length || "")),
+      memory.length ? el("div", { class: "list" }, memory.map(m => el("div", { class: "item mem row", style: "flex-wrap:nowrap;align-items:start" },
+        el("details", { "data-name": m.name, open: openMem.has(m.name), style: "flex:1;min-width:0" }, el("summary", {}, m.title),
+          el("p", { class: "msg-text" }, m.text), el("p", { class: "sub" }, T("Căn cứ: "), m.basis), el("p", { class: "faint" }, m.by + " · " + m.date)),
+        el("button", { class: "icon-btn x", title: T("Xoá"), "aria-label": T("Xoá") + " " + m.title,
+          onclick: e => { if (confirm(T("Xoá mục nhớ này?"))) busy(e.currentTarget, () => roomDo({ action: "forget", name: m.name })); } }, icon("x")))))
+        : el("p", { class: "sub", style: "padding:10px 14px" }, T("Trống."))));
+  if (!r) return;
+  $("room-used").textContent = r.used + "/" + r.limit + T(" tin");
+  $("room-form").hidden = !open;
+  const to = $("room-to"), names = members.filter(m => m.state !== "exited").map(m => m.name);
+  if ([...to.options].map(o => o.value).join() !== names.join()) to.replaceChildren(...names.map(n => el("option", { value: n }, n)));
+  const box = $("room-msgs"), atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 24;
+  const who = n => n === "orchestrator" && r.caller || n;
+  box.replaceChildren(...(messages.length ? messages.map(m => el("div", { class: "msg" + (m.src === "user" ? " mine" : "") },
+    el("div", { class: "msg-head" }, el("strong", {}, who(m.src)), "→ " + who(m.dst), m.auto ? el("span", { class: "chip" }, T("tự chuyển")) : null,
+      m.read_ts ? null : el("span", { class: "chip warn" }, T("chưa đọc")), el("span", { class: "when" }, hm(m.ts))),
+    el("div", { class: "msg-text" }, m.text))) : [el("p", { class: "empty" }, T("Chưa có tin nào."))]));
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+setInterval(pollRoom, 2000);
+pollRoom();
+
 /* log */
 function tok(t) {
   if (!t) return el("span", { class: "faint" }, "–");
@@ -1305,11 +1491,12 @@ function renderLog() {
 
 /* tabs: remembered in the URL hash (the token stays in the query string) */
 function showTab(id) {
-  const tabs = ["map", "run", "agents", "tiers", "log"];
+  const tabs = ["map", "run", "room", "agents", "tiers", "log"];
   if (!tabs.includes(id)) id = "map";
   document.querySelectorAll("[data-tab]").forEach(x => x.setAttribute("aria-selected", String(x.dataset.tab === id)));
   for (const s of tabs) $(s).hidden = s !== id;
   if (id === "map") { mapSig = ""; renderMap(); }
+  if (id === "room" && $("room-msgs")) $("room-msgs").scrollTop = $("room-msgs").scrollHeight;
   history.replaceState(null, "", location.search + "#" + id);
 }
 document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));

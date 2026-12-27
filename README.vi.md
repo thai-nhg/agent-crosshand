@@ -37,10 +37,13 @@ SETUP.md                Các bước setup để agent tự làm theo
 scripts/delegate.py     Chạy một agent CLI, chỉ in câu trả lời (chỉ đọc, trừ khi --write)
 scripts/probe.py        Rà máy: tìm agent CLI và danh sách model (không gọi AI)
 scripts/panel.py        Trang localhost: xem agent/model, sửa thứ tự ưu tiên, xem log
+scripts/room.py         Phòng: các agent chạy trong terminal thật và nhắn cho nhau (Windows)
+scripts/room_mcp.py     Phía agent của phòng: tin nhắn, bộ nhớ chung
+scripts/console_win.py  Đọc và gõ vào một console Windows khác
 scripts/install.py      Cài kit vào một dự án khác
 agent_crosshand/        Lệnh `agent-crosshand` khi cài bằng `uv tool install` (install, upgrade, version)
 pyproject.toml          Đóng gói cho uv (không có dependency)
-templates/              AGENTS.md, STATE.md mẫu và lệnh /ach-overview, /ach-panel, /ach-probe cho Claude Code (commands/)
+templates/              AGENTS.md, STATE.md mẫu và lệnh /ach-overview, /ach-panel, /ach-probe, /ach-room cho Claude Code (commands/)
 .agents/skills/ach/     Skill ach cho Codex ($ach) và agy (/ach)
 crosshand/              Hướng dẫn agent và workflow (core, back-end, front-end, database)
 assets/                 Logo và ảnh demo dùng trong README
@@ -78,7 +81,9 @@ Từ thư mục khác: `agent-crosshand install <đường-dẫn-dự-án>`.
 Lệnh cài: copy `delegate.py` và `crosshand/` vào `<dự-án>/.claude/`, tạo `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`) và `.handoff/STATE.md` nếu chưa có (nếu đã có `AGENTS.md` thì chỉ nối mục Dispatch), và thêm `.handoff/` vào `.gitignore` của dự án. Nó không sửa `settings.json`; với Claude Code, hãy tự thêm rule được in ra:
 
 ```json
-"Bash(uv run .claude/delegate.py:*)"
+"Bash(uv run .claude/delegate.py:*)",
+"Bash(uv run .claude/probe.py:*)",
+"Bash(uv run .claude/room.py:*)"
 ```
 
 ## Dùng
@@ -122,14 +127,15 @@ Mỗi máy có agent và gói đăng ký khác nhau, nên model/effort không gh
 - `delegate.py auto --role X` lấy danh sách ưu tiên của tier đó, chạy agent đầu tiên có trên máy, gặp lỗi quota/login thì chuyển sang dòng tiếp theo. Xuống cuối danh sách: agent đang nguội, chưa đăng nhập, đang chạy đủ `CROSSHAND_MAX_PARALLEL` lần (mặc định 2), hoặc lỗi 3 lần liên tiếp trong 15 phút (nguội 10 phút; lỗi tiếp ngay sau đó thì gấp đôi, tối đa 60). Câu trả lời có thêm dòng `agent: <tên>`; muốn hỏi tiếp thì dùng tên đó kèm `--session`.
 - Chưa sửa gì thì danh sách mặc định gồm mọi agent rà được theo thứ tự codex → agy → kiro → copilot, dùng model mặc định của CLI, effort high/medium/low cho deep/standard/fast.
 - `uv run .claude/panel.py` mở trang `http://localhost:2310` (chỉ nghe `127.0.0.1`; cổng bận thì lấy cổng trống khác; có token ngẫu nhiên trong URL; Ctrl+C để tắt). Nút VI / EN ở góc phải đổi ngôn ngữ giao diện (lưu trong trình duyệt; mặc định theo ngôn ngữ trình duyệt):
-  - **Sơ đồ** (tab mặc định): Claude Code ở trên, các agent bên dưới, model dưới mỗi agent (nút Model: Hiện / Tự động = chỉ agent đang chạy hoặc đang chọn / Ẩn). Màu kèm chữ: xanh đang chạy (dây chạy), vàng vừa xong (30 phút), đỏ lỗi (đang nguội có đếm ngược, chưa đăng nhập, lỗi liên tiếp), nhạt = sẵn sàng. Nét đứt cam: agent lỗi → agent thay trong 24 giờ qua (rê chuột xem lý do). Kéo để di chuyển, nút +/−/vừa khung. Bấm (hoặc Tab rồi Enter) vào agent để xem model, nguội tới lúc nào, token hôm nay/7 ngày, 5 lần gọi gần nhất và phiên có thể tiếp tục (nút chép lệnh; panel không tự chạy worker).
+  - **Sơ đồ** (tab mặc định): agent đang gọi worker ở trên (tự nhận biết lúc chạy: Claude Code, Codex, Kiro, agy; không nhận ra thì ghi "orchestrator"), bên dưới là các agent có trên máy theo thứ tự ưu tiên của bạn, model dưới mỗi agent (nút Model: Hiện / Tự động = chỉ agent đang chạy hoặc đang chọn / Ẩn). Màu kèm chữ: xanh đang chạy (dây chạy), vàng vừa xong (30 phút), đỏ lỗi (đang nguội có đếm ngược, chưa đăng nhập, lỗi liên tiếp), nhạt = sẵn sàng. Nét đứt cam: agent lỗi → agent thay trong 24 giờ qua (rê chuột xem lý do). Kéo để di chuyển, nút +/−/vừa khung. Bấm (hoặc Tab rồi Enter) vào agent để xem model, nguội tới lúc nào, token hôm nay/7 ngày, 5 lần gọi gần nhất và phiên có thể tiếp tục (nút chép lệnh; panel không tự chạy worker).
   - **Agents**: agent và model rà được, nút Rà lại, form thêm agent mà probe không tìm ra (vd Kimi): lệnh chạy có `{brief}`, tham số chỉ đọc, tham số ghi, tham số model.
   - **Ưu tiên**: sắp xếp agent/model/effort cho từng tier, Lưu hoặc Về mặc định.
   - **Log**: thống kê `.handoff/log.jsonl` của dự án theo agent/model/role (lần gọi, lỗi, giây, tokens).
-- Panel không tự mở. Từ shell bất kỳ: `uv run .claude/panel.py` (thêm `--overview` để in tóm tắt dạng chữ). Trong Claude Code, gõ `/ach` sẽ hiện 3 lệnh (install.py chép vào `.claude/commands/ach-*.md`):
+- Panel không tự mở. Từ shell bất kỳ: `uv run .claude/panel.py` (thêm `--overview` để in tóm tắt dạng chữ). Trong Claude Code, gõ `/ach` sẽ hiện 4 lệnh (install.py chép vào `.claude/commands/ach-*.md`):
   - `/ach-overview`: chạy thẳng `uv run .claude/panel.py --overview` và in tóm tắt (agent, số model, token hôm nay, agent đang nguội tới lúc nào, thứ tự ưu tiên từng tier, 5 lần gọi gần nhất, phiên dở có thể tiếp tục), không mở trình duyệt.
   - `/ach-panel`: chạy panel ở nền, mở tab trình duyệt và in URL; bảo Claude dừng khi xong.
   - `/ach-probe`: chạy thẳng `uv run .claude/probe.py` để rà lại CLI và model.
+  - `/ach-room <mục tiêu>`: mở một phòng (xem dưới), chờ và báo kết quả; không có mục tiêu thì in trạng thái phòng.
   - Codex và agy: install.py chép thêm skill `.agents/skills/ach/SKILL.md` (cả hai CLI đều đọc thư mục này). Trong agy gõ `/ach overview`, trong Codex gõ `$ach overview` (Codex gọi skill bằng `$`). Với `panel`, agent mở panel trong cửa sổ riêng để không bị treo lượt chat.
 - Xem worker đang làm gì (không tốn token, chỉ xem): tab **Đang chạy**, bấm "Xem" để thấy hoạt động cập nhật mỗi 2 giây (đọc file nào, gọi tool gì, đang viết gì). `delegate.py` đọc output của worker theo luồng và ghi bản tóm tắt vào `.handoff/running/<pid>.log`; khi xong, file chuyển sang `.handoff/sessions/` (giữ 20 lần gần nhất, đổi bằng `CROSSHAND_KEEP`, `0` = không giữ). Tab **Log**: nút "Xem" mở lại bản ghi đó; nút "Mở phiên" chép lệnh mở lại đúng phiên trong CLI gốc (vd `kiro-cli chat --resume-id <id>`) để dán vào terminal. Mở lại là tiếp tục cuộc trò chuyện, gõ gì worker sẽ làm tiếp. Bản ghi có thể chứa nội dung file worker đã đọc; `.handoff/` đã được gitignore.
 - Agent tự thêm chỉ trả về stdout (không có tokens/session). Kit không kiểm chứng được chế độ chỉ đọc của chúng.
@@ -138,6 +144,28 @@ Mỗi máy có agent và gói đăng ký khác nhau, nên model/effort không gh
 - `agy`: không chọn `--model` thì dùng mặc định của agy; nếu hết quota (và không có `--session`) thì tự thử lại một lần với `claude-sonnet-4-6` (đổi bằng biến `AGY_FALLBACK_MODEL`). Brief phải nêu đúng tên file cần đọc, vì ở chế độ headless agy không khám phá thư mục được.
 - Chạy nhiều worker song song bằng job chạy nền (trong Claude Code: `run_in_background` của Bash).
 - Việc nhỏ thì agent chính tự làm; chỉ giao khi việc nặng đọc/lặp hoặc cần ý kiến độc lập.
+
+### Phòng: các agent tự nhắn cho nhau (Windows)
+
+`delegate.py` giao một việc cho một agent. Phòng cho kiro và agy cùng làm một mục tiêu: mỗi agent chạy trong cửa sổ terminal thật của nó, như khi bạn tự mở, và chúng nhắn tin cho nhau. Không cần WSL, tmux hay Docker.
+
+```bash
+uv run .claude/room.py start "Tìm vì sao tổng giỏ hàng sai khi có mã giảm giá; thống nhất cách sửa"   # mở các cửa sổ, chạy đến khi stop
+uv run .claude/room.py wait      # chờ đến khi có kết quả, câu hỏi hoặc yêu cầu quyền
+uv run .claude/room.py send kiro "Giữ làm tròn 2 chữ số"
+uv run .claude/room.py stop      # đóng các cửa sổ
+```
+
+Trong Claude Code: `/ach-room <mục tiêu>`. Trưởng phòng (`--lead`, mặc định là agent đầu trong `--agents`; bỏ trống thì mọi agent được hỗ trợ có trên máy đều vào phòng) báo kết quả.
+
+- Bạn xem và gõ vào các cửa sổ được. Hub chỉ báo có tin mới khi agent đã xong lượt và ô nhập đang trống, nên không gõ đè lên câu bạn soạn dở hay vào câu hỏi quyền; chưa được thì tin nằm chờ.
+- Agent chỉ đọc. `--writer kiro` cho một agent sửa file: nó hỏi trong cửa sổ mỗi lần, và giữ `.handoff/write.lock`. agy bị chặn cứng việc ghi file và chạy lệnh, vì chỉ dùng chế độ plan thì nó vẫn ghi file.
+- Sau 20 tin của agent (`--max`) phòng tạm dừng; `resume` cho thêm chừng đó tin. Phòng tốn quota hơn một lần gọi `delegate.py`, vì mỗi tin là một lượt AI.
+- Agent dừng mà chưa trả lời: câu cuối của nó được chuyển đi, có ghi là tự chuyển. Nếu các agent chờ lẫn nhau, hub nhắc agent còn nợ câu trả lời một lần, sau đó `wait` và panel sẽ báo.
+- Bộ nhớ chung: trưởng phòng lưu được những điều có giá trị lâu dài (ai nói, căn cứ), mỗi điều một file Markdown trong `.handoff/memory/`; phòng sau thấy danh sách này. Nội dung giống mật khẩu hay key bị từ chối.
+- Tab **Phòng** trên panel hiện sơ đồ phòng (từng agent đang làm gì, model nào), tin nhắn, việc đang cần bạn và bộ nhớ (xoá được). Tab này dùng `GET /api/room` và `POST /api/room`.
+- `start` ghi `.kiro/agents/crosshand-room.json` và `.agents/plugins/crosshand-room/` vào dự án rồi xoá khi xong; không đụng cấu hình CLI của bạn. Nếu hub bị tắt ngang, `room.py stop` sẽ dọn.
+- Đã thử với kiro-cli 2.27.1 và agy 1.6.4. Hub nhận ra ô nhập theo cách CLI vẽ nó: nếu bản cập nhật đổi giao diện, tin sẽ nằm chờ và panel báo.
 
 ## Yêu cầu
 

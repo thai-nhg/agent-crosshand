@@ -1,7 +1,7 @@
 ---
 name: agent-crosshand
-description: Hand work from your main coding agent (Claude Code, Codex, Antigravity) to other agent CLIs running headless - Codex, Antigravity agy, Kiro, Copilot or a custom CLI - for reviews, planning, codebase reading and second opinions. Installs the agent-crosshand kit into a project, then dispatches with delegate.py (auto agent choice, quota fallback, sessions, gate and review). Use when the user asks to set up agent-crosshand, delegate or offload a task to another agent, get an independent review, or run several agents in parallel.
-version: 1.0.1
+description: Hand work from your main coding agent (Claude Code, Codex, Antigravity) to other agent CLIs running headless - Codex, Antigravity agy, Kiro, Copilot or a custom CLI - for reviews, planning, codebase reading and second opinions. Installs the agent-crosshand kit into a project, then dispatches with delegate.py (auto agent choice, quota fallback, sessions, gate and review), or opens a room where Kiro and agy discuss one goal in their own terminal windows (Windows). Use when the user asks to set up agent-crosshand, delegate or offload a task to another agent, get an independent review, run several agents in parallel, or let agents talk to each other.
+version: 1.1.0
 ---
 
 # agent-crosshand
@@ -22,8 +22,8 @@ Run these in order and report each result in one line. Ask the user only for the
    uv tool install agent-crosshand
    agent-crosshand install <project>
    ```
-   This creates `<project>/.claude/` (delegate.py, probe.py, panel.py, role files in `crosshand/`, the `/ach-*` commands), `.agents/skills/ach/`, `AGENTS.md`, `CLAUDE.md` and `.handoff/STATE.md` if missing, adds `.handoff/` to `.gitignore`, and probes the CLIs into `~/.agent-crosshand/agents.json` (no AI call). Report the probe summary it prints.
-4. Claude Code only: in `<project>/.claude/settings.json` add `"Bash(uv run .claude/delegate.py:*)"` and `"Bash(uv run .claude/probe.py:*)"` to `permissions.allow`. Create the file if missing; otherwise merge and keep every existing key.
+   This creates `<project>/.claude/` (delegate.py, probe.py, panel.py, the room scripts, role files in `crosshand/`, the `/ach-*` commands), `.agents/skills/ach/`, `AGENTS.md`, `CLAUDE.md` and `.handoff/STATE.md` if missing, adds `.handoff/` to `.gitignore`, and probes the CLIs into `~/.agent-crosshand/agents.json` (no AI call). Report the probe summary it prints.
+4. Claude Code only: in `<project>/.claude/settings.json` add `"Bash(uv run .claude/delegate.py:*)"`, `"Bash(uv run .claude/probe.py:*)"` and `"Bash(uv run .claude/room.py:*)"` to `permissions.allow`. Create the file if missing; otherwise merge and keep every existing key.
 5. Replace the placeholder in the Project section of `<project>/AGENTS.md` with the stack and how to run and test it (read the README or manifest files).
 6. Smoke test each worker found: `uv run .claude/delegate.py <agent> "Read AGENTS.md and summarize it in 2 lines" --label smoke`. A login or quota error means the user must sign in to that CLI.
 
@@ -74,5 +74,16 @@ Delegate heavy reading, long loops, or when an independent opinion is wanted. Do
 ## 6. Watching workers
 
 - `uv run .claude/panel.py --overview`: text summary of agents, cooldowns, tier lists, recent calls.
-- `uv run .claude/panel.py`: local page to watch running workers, reorder the priority list per tier, and add a CLI the probe cannot find. It runs until stopped, so start it in its own window, not in the foreground.
+- `uv run .claude/panel.py`: local page with a map of who calls which agent, the running workers and the open room; reorder the priority list per tier, and add a CLI the probe cannot find. It runs until stopped, so start it in its own window, not in the foreground.
 - `uv run .claude/probe.py`: rescan the installed CLIs and their models (no AI call).
+
+## 7. Room: agents that talk to each other (Windows)
+
+Use a room when agents should discuss one goal instead of answering one brief. Kiro and agy are supported; each runs in its own real terminal window and they message each other. It opens windows and uses more quota than a delegate call, so open one only when the user asks for it or agrees.
+
+1. `uv run .claude/room.py start "<goal>"` as a background command: it runs until the room is closed. Options: `--agents <a>,<b>` (default: every supported agent found), `--lead <a>`, `--writer <a>` (the one agent that may change files), `--max 20` (messages before the room pauses).
+2. `uv run .claude/room.py wait`: exit 0 = it printed something to act on, 3 = nothing yet, call it again, 1 = no open room.
+3. `uv run .claude/room.py send <agent> "<text>"` writes to an agent (`--from user` when you pass on the user's answer). `resume` allows more messages after a pause.
+4. The lead's result arrives as `[<agent> -> orchestrator]`. Check its claims, then run `uv run .claude/room.py stop`, which closes the windows.
+
+Agents are read-only unless `--writer`, and that one asks in its window each time. Never answer a permission question for the user: tell them which window asks. Facts the lead saves go to `.handoff/memory/` and later rooms see them.

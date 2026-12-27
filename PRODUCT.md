@@ -5,10 +5,10 @@
 product
 
 ## Users
-Developers who run this kit on their own machine, with Claude Code orchestrating agent CLIs. They open the panel (`/ach-panel`) for a minute or two: check which agents and models were found, reorder the tier priority list, add a CLI the probe missed, or look at the call log. Vietnamese UI.
+Developers who run this kit on their own machine, with Claude Code orchestrating agent CLIs. They open the panel (`/ach-panel`) for a minute or two: check which agents and models were found, reorder the tier priority list, add a CLI the probe missed, look at the call log, or follow a room (agents that message each other) and write to it. Vietnamese UI.
 
 ## Product Purpose
-A local control page for `~/.agent-crosshand/agents.json` and `.handoff/log.jsonl`. Success: the user sees the state at a glance and changes the priority list without reading instructions.
+A local control page for `~/.agent-crosshand/agents.json`, `.handoff/log.jsonl` and the open room (`.handoff/room.db`). Success: the user sees the state at a glance and changes the priority list without reading instructions.
 
 ## Brand Personality
 Quiet, exact, quick. A tool, not a dashboard to show off.

@@ -37,14 +37,17 @@ SETUP.md                Setup steps for an agent to follow
 scripts/delegate.py     Runs one agent CLI and prints only its answer (read-only unless --write)
 scripts/probe.py        Scans the machine for agent CLIs and their models (no AI call)
 scripts/panel.py        Localhost page: agents/models, priority order, log
+scripts/room.py         Room: agents in real terminal windows that message each other (Windows)
+scripts/room_mcp.py     The agents' side of a room: messages, shared memory
+scripts/console_win.py  Reads and types into another Windows console
 scripts/install.py      Installs the kit into another project
 agent_crosshand/        The `agent-crosshand` command when installed with `uv tool install` (install, upgrade, version)
 pyproject.toml          Packaging for uv (no dependencies)
-templates/              AGENTS.md and STATE.md templates, and the /ach-overview, /ach-panel, /ach-probe commands for Claude Code (commands/)
+templates/              AGENTS.md and STATE.md templates, and the /ach-overview, /ach-panel, /ach-probe, /ach-room commands for Claude Code (commands/)
 .agents/skills/ach/     The ach skill for Codex ($ach) and agy (/ach)
 crosshand/              Agent and workflow instructions (core, back-end, front-end, database)
 assets/                 Logo and demo images used in the README
-tests/                  Tests for delegate.py and install.py (no real worker calls)
+tests/                  Tests for the scripts, the installer and the room (no real worker calls)
 ```
 
 ## Quick start (npx)
@@ -75,10 +78,12 @@ From another folder: `agent-crosshand install <project-path>`.
 - Update notice: `/ach-overview` and the panel footer print one line when a newer version than the copied one exists: installs from git compare the commit with GitHub (`git ls-remote`), installs from PyPI compare the version with PyPI. The result is cached for a day in `~/.agent-crosshand/update.json`; offline, it stays silent.
 - Release (maintainers): bump `version` in `pyproject.toml`, commit, then `git tag vX.Y.Z && git push origin vX.Y.Z`. The `.github/workflows/release.yml` workflow runs the tests, builds, test-installs, publishes to PyPI (Trusted Publishing, no stored token) and creates a GitHub Release. The tag must match the version; PyPI does not accept the same version twice.
 
-What install does: copies `delegate.py` and `crosshand/` into `<project>/.claude/`, creates `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`) and `.handoff/STATE.md` if missing (if `AGENTS.md` exists, it only appends the Dispatch section), and adds `.handoff/` to the project's `.gitignore`. It does not touch `settings.json`; in Claude Code, add the printed rule yourself:
+What install does: copies the scripts and `crosshand/` into `<project>/.claude/`, creates `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`) and `.handoff/STATE.md` if missing (if `AGENTS.md` exists, it only appends the Dispatch section), and adds `.handoff/` to the project's `.gitignore`. It does not touch `settings.json`; in Claude Code, add the printed rules yourself:
 
 ```json
-"Bash(uv run .claude/delegate.py:*)"
+"Bash(uv run .claude/delegate.py:*)",
+"Bash(uv run .claude/probe.py:*)",
+"Bash(uv run .claude/room.py:*)"
 ```
 
 ## Usage
@@ -122,14 +127,15 @@ Every machine has different agents and plans, so models and efforts are not hard
 - `delegate.py auto --role X` takes that tier's priority list, runs the first agent present on the machine and moves to the next row on a quota/login error. Moved to the end of the list: agents cooling down, not logged in, already running `CROSSHAND_MAX_PARALLEL` times (default 2), or failing 3 times in a row within 15 minutes (cool for 10 minutes; failing again right after doubles it, up to 60). The answer gets an extra `agent: <name>` line; to follow up, use that name with `--session`.
 - Without edits, the default list is every agent the probe found, in the order codex → agy → kiro → copilot, with the CLI's default model and effort high/medium/low for deep/standard/fast.
 - `uv run .claude/panel.py` opens `http://localhost:2310` (listens on `127.0.0.1` only; if the port is busy it takes a free one; a random token in the URL; Ctrl+C to stop). The VI / EN buttons at the top right switch the interface language (saved in the browser; defaults to the browser's language):
-  - **Map** (default tab): Claude Code on top, the agents below, models under each agent (Model buttons: Show / Auto = only running or selected agents / Hide). Colors come with text: green running (animated wire), yellow just done (30 minutes), red error (cooling with a countdown, not logged in, repeated errors), faint = ready. Dashed orange: failed agent → the agent that took over in the last 24 hours (hover for the reason). Drag to pan, +/−/fit buttons. Click an agent (or Tab, then Enter) to see its models, when it stops cooling, tokens today/7 days, the last 5 calls and the sessions you can resume (copy-command button; the panel never runs a worker itself).
+  - **Map** (default tab): the agent that calls the workers on top (recognized while it runs: Claude Code, Codex, Kiro, agy; otherwise "orchestrator"), below it the agents found on this machine in your priority order, models under each agent (Model buttons: Show / Auto = only running or selected agents / Hide). Colors come with text: green running (animated wire), yellow just done (30 minutes), red error (cooling with a countdown, not logged in, repeated errors), faint = ready. Dashed orange: failed agent → the agent that took over in the last 24 hours (hover for the reason). Drag to pan, +/−/fit buttons. Click an agent (or Tab, then Enter) to see its models, when it stops cooling, tokens today/7 days, the last 5 calls and the sessions you can resume (copy-command button; the panel never runs a worker itself).
   - **Agents**: the agents and models found, a Rescan button, and a form to add an agent the probe cannot find (e.g. Kimi): a run command with `{brief}`, read-only args, write args, model args.
   - **Priority**: order the agent/model/effort for each tier, Save or Reset to defaults.
   - **Log**: stats from the project's `.handoff/log.jsonl` by agent/model/role (calls, errors, seconds, tokens).
-- The panel never opens by itself. From any shell: `uv run .claude/panel.py` (add `--overview` for a text summary). In Claude Code, typing `/ach` shows 3 commands (install.py copies them to `.claude/commands/ach-*.md`):
+- The panel never opens by itself. From any shell: `uv run .claude/panel.py` (add `--overview` for a text summary). In Claude Code, typing `/ach` shows 4 commands (install.py copies them to `.claude/commands/ach-*.md`):
   - `/ach-overview`: runs `uv run .claude/panel.py --overview` and prints a summary (agents, model counts, tokens today, which agents cool down until when, each tier's order, the last 5 calls, sessions you can resume), without a browser.
   - `/ach-panel`: runs the panel in the background, opens a browser tab and prints the URL; tell Claude to stop it when you are done.
   - `/ach-probe`: runs `uv run .claude/probe.py` to rescan the CLIs and models.
+  - `/ach-room <goal>`: opens a room (below), waits for it and reports the result; without a goal it prints the room's state.
   - Codex and agy: install.py also copies the skill `.agents/skills/ach/SKILL.md` (both CLIs read that folder). In agy type `/ach overview`, in Codex `$ach overview` (Codex calls skills with `$`). For `panel`, the agent opens the panel in its own window so the chat turn does not hang.
 - See what a worker is doing (no tokens, view only): the **Running** tab, "View" shows its activity every 2 seconds (which files it reads, which tools it calls, what it is writing). `delegate.py` reads the worker's output as a stream and writes a summary to `.handoff/running/<pid>.log`; when the call ends, the file moves to `.handoff/sessions/` (the last 20 are kept; set `CROSSHAND_KEEP`, `0` = keep none). In the **Log** tab, "View" reopens that record and "Open session" copies the command that reopens the same session in its own CLI (e.g. `kiro-cli chat --resume-id <id>`) to paste in a terminal. Reopening continues the conversation: whatever you type, the worker acts on. Records may contain the content of files the worker read; `.handoff/` is gitignored.
 - Custom agents only return stdout (no tokens/session). The kit cannot verify their read-only mode.
@@ -138,6 +144,28 @@ Every machine has different agents and plans, so models and efforts are not hard
 - `agy`: without `--model` it uses agy's default; on a quota error (and without `--session`) it retries once on `claude-sonnet-4-6` (set `AGY_FALLBACK_MODEL` to change it). The brief must name the exact files to read, because headless agy cannot explore folders.
 - Run several workers in parallel as background jobs (in Claude Code: Bash's `run_in_background`).
 - The main agent does small tasks itself; it delegates only heavy read/loop work or when an independent opinion is wanted.
+
+### Room: agents that talk to each other (Windows)
+
+`delegate.py` gives one agent one job. A room lets kiro and agy work on one goal together: each runs in its own real terminal window, as if you had opened it, and they send each other messages. No WSL, tmux or Docker.
+
+```bash
+uv run .claude/room.py start "Find why the cart total is wrong with a discount code; agree on the fix"   # opens the windows, runs until stop
+uv run .claude/room.py wait      # blocks until there is a result, a question or a permission request
+uv run .claude/room.py send kiro "Keep the rounding to 2 digits"
+uv run .claude/room.py stop      # closes the windows
+```
+
+In Claude Code: `/ach-room <goal>`. The lead (`--lead`, default the first of `--agents`; without it, every supported agent found on this machine joins) reports the result.
+
+- You can watch the windows and type into them. The hub tells an agent about a new message only when its turn has ended and its input box is empty, so it never types over your draft or into a permission question; until then the message waits.
+- Agents are read-only. `--writer kiro` lets one of them change files: it asks in its window each time, and holds `.handoff/write.lock`. agy gets hard deny rules for file writes and shell commands, because its plan mode alone still writes files.
+- After 20 agent messages (`--max`) the room pauses; `resume` allows as many again. A room uses more quota than one `delegate.py` call, since each message is an AI turn.
+- An agent that ends its turn without answering: its last words are passed on, marked auto-forwarded. If everybody waits for somebody else, the hub reminds the one who owes the answer once, then `wait` and the panel report it.
+- Shared memory: the lead can save lasting facts (who said it, how it is known) as one Markdown file each in `.handoff/memory/`; later rooms see the list. Text that looks like a secret is refused.
+- The panel's **Room** tab shows a diagram of the room (what each agent is doing, on which model), the messages, what waits for you, and the memory (with delete). It reads `GET /api/room` and `POST /api/room`.
+- `start` writes `.kiro/agents/crosshand-room.json` and `.agents/plugins/crosshand-room/` in the project and removes them at the end; your own CLI config is not touched. If the hub was killed, `room.py stop` cleans up.
+- Tested with kiro-cli 2.27.1 and agy 1.6.4. The hub recognizes the input box by how the CLI draws it: if an update changes that, messages wait and the panel says so.
 
 ## Requirements
 
