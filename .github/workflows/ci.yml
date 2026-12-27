@@ -15,7 +15,8 @@ permissions:
 
 jobs:
   test:
-    name: test (${{ matrix.os }}, ${{ matrix.python }})
+    # main requires the checks "test (<os>)": the 3.12 jobs keep that name
+    name: test (${{ matrix.os }}${{ matrix.python != '3.12' && format(', {0}', matrix.python) || '' }})
     strategy:
       fail-fast: false
       matrix:
