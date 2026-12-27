@@ -474,7 +474,9 @@ def build_cmd(agent: str, brief: str, write: bool = False, model: str | None = N
         return [fill(x) for x in spec["run"][:1] + args + spec["run"][1:]]
     if agent == "agy":
         # agy only matches whole names: mcp(server/tool) works, mcp(server) does not (checked 2026-12-11)
-        perms = json.dumps({"permissions": {"allow": [f"mcp({x})" for x in allow]}}) if allow else None
+        rules = {**({"allow": [f"mcp({x})" for x in allow]} if allow else {}),
+                 **({} if write else {"deny": ["write_file(*)"]})}  # plan mode alone still writes files (checked 2026-12-25)
+        perms = json.dumps({"permissions": rules}) if rules else None
         return ["agy", "-p", brief, "--mode", "accept-edits" if write else "plan", "--output-format", "stream-json",
                 *opt("--conversation", session), *opt("--effort", effort), *opt("--model", model), *opt("--settings", perms)]
     if agent == "codex":
@@ -841,6 +843,17 @@ def cooling() -> dict[tuple, dict]:
     return out
 
 
+# set by each CLI for the commands it runs. Its own variable goes before AI_AGENT, which a CLI started inside another one inherits.
+# codex and kiro checked live 2026-12-27; agy's name is only known from its binary (no quota); copilot has none we know of
+CALLER_VARS = {"codex": "CODEX_THREAD_ID", "kiro": "KIRO_SESSION_ID", "agy": "ANTIGRAVITY_CONVERSATION_ID"}
+
+
+def caller() -> str | None:
+    """The agent CLI that runs this script (the orchestrator), None from a plain terminal or a CLI that does not say so."""
+    own = next((name for name, var in CALLER_VARS.items() if os.environ.get(var)), None)
+    return own or os.environ.get("AI_AGENT", "").split("_")[0][:40] or None  # claude-code_2-1-358_agent -> claude-code
+
+
 def read_running() -> list[dict]:
     """Workers delegate.py is running now (.handoff/running/<pid>.json); files past their deadline are skipped."""
     out = []
@@ -1138,7 +1151,7 @@ def mark_running(path: Path, a, agent: str, model: str | None, effort: str | Non
     task = start of the caller's brief: the file is local, gitignored and deleted when the call ends."""
     now = time.time()
     info = {"pid": os.getpid(), "agent": agent, "model": model, "effort": effort, "role": a.role, "write": a.write,
-            "label": a.label, "review_of": getattr(a, "review_of", None), "attempt": attempt, "session": a.session, "task": " ".join(a.brief.split())[:200],
+            "label": a.label, "review_of": getattr(a, "review_of", None), "attempt": attempt, "session": a.session, "caller": caller(), "task": " ".join(a.brief.split())[:200],
             "started": now, "deadline": now + a.timeout + 60}  # a hard kill skips `finally`: readers drop it then
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1155,7 +1168,7 @@ def log(a, info: dict, res: dict) -> None:
             "role": a.role, "tier": res.get("tier"), "tries": res.get("tries"), "write": a.write, "diff": a.diff,
             "error": (res["error"] or "")[:200] or None, "label": a.label, "failed": res.get("failed") or None,
             "gate": res.get("gate"), "review_of": getattr(a, "review_of", None), "needs": res.get("needs") or None,
-            "allow": a.allow or None, "transcript": res.get("transcript"),
+            "allow": a.allow or None, "caller": caller(), "transcript": res.get("transcript"),
             "resume": resume_cmd(info["agent"], info["session"]), "cwd": str(ROOT)}
     try:
         (ROOT / ".handoff").mkdir(exist_ok=True)

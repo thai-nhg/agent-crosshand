@@ -98,7 +98,7 @@ class DelegateRuntime(unittest.TestCase):
 class BuildCmd(unittest.TestCase):
     def test_flags_map_per_cli(self):
         b = delegate.build_cmd
-        self.assertEqual(b("agy", "x", model="m", effort="high", session="s")[-6:],
+        self.assertEqual(b("agy", "x", write=True, model="m", effort="high", session="s")[-6:],
                          ["--conversation", "s", "--effort", "high", "--model", "m"])
         c = b("codex", "x", effort="low", session="s", out="o")
         self.assertEqual(c[:4], ["codex", "exec", "resume", "s"])
@@ -121,8 +121,10 @@ class Approvals(unittest.TestCase):
         b, allow = delegate.build_cmd, ["context7/resolve-library-id"]
         a = b("agy", "x", allow=allow)
         self.assertEqual(json.loads(a[a.index("--settings") + 1]),
-                         {"permissions": {"allow": ["mcp(context7/resolve-library-id)"]}})
-        self.assertNotIn("--settings", b("agy", "x"))
+                         {"permissions": {"allow": ["mcp(context7/resolve-library-id)"], "deny": ["write_file(*)"]}})
+        ro = b("agy", "x")  # plan mode alone still writes files
+        self.assertEqual(json.loads(ro[ro.index("--settings") + 1]), {"permissions": {"deny": ["write_file(*)"]}})
+        self.assertNotIn("--settings", b("agy", "x", write=True))
         self.assertIn("--trust-tools=fs_read,fs_write,@context7/resolve-library-id", b("kiro", "x", write=True, allow=allow))
         self.assertIn('mcp_servers.context7.tools.resolve-library-id.approval_mode="approve"', b("codex", "x", out="o", allow=allow))
         self.assertIn('mcp_servers.neon.default_tools_approval_mode="approve"', b("codex", "x", out="o", allow=["neon"]))
@@ -356,7 +358,8 @@ class Install(unittest.TestCase):
             self.assertEqual((proj / ".gitignore").read_text(encoding="utf-8").splitlines().count(".handoff/"), 1)
             for f in (".claude/delegate.py", ".claude/probe.py", ".claude/panel.py", "CLAUDE.md", ".handoff/STATE.md",
                       ".claude/crosshand/core/reviewer-agent.md", ".claude/commands/ach-overview.md", ".claude/commands/ach-panel.md",
-                      ".claude/commands/ach-probe.md", ".agents/skills/ach/SKILL.md"):
+                      ".claude/commands/ach-probe.md", ".claude/commands/ach-room.md", ".claude/room.py", ".claude/room_mcp.py",
+                      ".claude/console_win.py", ".agents/skills/ach/SKILL.md"):
                 self.assertTrue((proj / f).is_file(), f)
             self.assertFalse((proj / ".claude/commands/aio.md").exists())
             self.assertFalse((proj / ".claude/commands/aio-overview.md").exists())
@@ -364,6 +367,9 @@ class Install(unittest.TestCase):
             self.assertFalse((proj / ".claude/AI_ORCHESTRATION").exists())
             stamp = json.loads((proj / ".claude/crosshand-version.json").read_text(encoding="utf-8"))
             self.assertEqual((stamp["version"], stamp["source"]), (delegate.kit_version(KIT)["version"], "clone"))
+
+            r = py(proj / ".claude" / "room.py", "status", cwd=proj)
+            self.assertEqual((r.returncode, r.stdout[:11]), (0, "No room yet"), r.stderr)
 
             # re-install refreshes role files
             role = proj / ".claude/crosshand/core/reviewer-agent.md"
@@ -778,6 +784,27 @@ class Health(unittest.TestCase):
         self.assertEqual([r["session"] for r in st["resumable"]], ["s1"])
         self.assertIn("cooling   agy until", panel.overview(st))
         self.assertIn("Can resume", panel.overview(st))
+
+    def test_map_follows_this_machine(self):
+        on_path = {"kiro-cli", "codex", "mine"}
+        cfg = {**self.cfg, "custom": {"mine": {"run": ["mine", "{brief}"]}}}
+        with mock.patch("panel.shutil.which", lambda e: e if e in on_path else None):
+            tiers = {"deep": [["mine", None, None], ["gone", None, None]], "standard": [["agy", None, None], ["kiro", None, None]]}
+            self.assertEqual(panel.agents_here(cfg, tiers), ["mine", "kiro", "codex"])  # priority order; agy is not on PATH
+            self.assertEqual(panel.agents_here(cfg, {}), ["codex", "kiro", "mine"])
+
+    def test_orchestrator_is_whoever_calls(self):
+        def who(**env):
+            with mock.patch.dict(os.environ, env, clear=True):
+                return delegate.caller()
+        self.assertEqual(who(), None)
+        self.assertEqual(who(AI_AGENT="claude-code_2-1-358_agent"), "claude-code")
+        self.assertEqual(who(AI_AGENT="claude-code_2-1-358_agent", CODEX_THREAD_ID="x"), "codex")  # codex started inside Claude Code
+        with mock.patch.object(delegate, "caller", return_value="kiro"):
+            self.assertEqual(panel.orchestrator([], []), "kiro")
+            self.assertEqual(panel.orchestrator([], [{"caller": "codex"}, {"agent": "agy"}]), "kiro")  # a line of an older version
+            self.assertEqual(panel.orchestrator([], [{"caller": "codex"}]), "codex")
+            self.assertEqual(panel.orchestrator([{"caller": "a"}, {"caller": "b"}, {"caller": "a"}, {}], [{"caller": "codex"}]), "a + b")
 
 
 class Packaging(unittest.TestCase):

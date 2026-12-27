@@ -38,6 +38,7 @@ jobs:
           mkdir "$RUNNER_TEMP/proj"
           "$RUNNER_TEMP/bin/agent-crosshand" version
           "$RUNNER_TEMP/bin/agent-crosshand" install "$RUNNER_TEMP/proj" --quiet
-          test -f "$RUNNER_TEMP/proj/.claude/delegate.py"
+          for f in delegate.py panel.py room.py room_mcp.py console_win.py commands/ach-room.md; do test -f "$RUNNER_TEMP/proj/.claude/$f"; done
+          (cd "$RUNNER_TEMP/proj" && python .claude/room.py status)
           test -f "$RUNNER_TEMP/proj/.claude/crosshand-version.json"
           test -f "$RUNNER_TEMP/proj/.agents/skills/ach/SKILL.md"

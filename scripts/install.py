@@ -1,7 +1,7 @@
 """Install the delegation kit into a project.
 
 Usage: uv run scripts/install.py <project-dir> [--quiet]   (or, installed with uv tool: agent-crosshand install <project-dir>)
-Copies delegate.py, probe.py, panel.py, crosshand/ (role docs) and the /ach-overview|panel|probe commands (commands/) into
+Copies the scripts (SCRIPTS below), crosshand/ (role docs) and the /ach-overview|panel|probe|room commands (commands/) into
 <project>/.claude/, and the ach skill for Codex/agy into <project>/.agents/skills/ach/ (all overwritten on re-run), probes this machine's agent CLIs into ~/.agent-crosshand/agents.json, and creates AGENTS.md, CLAUDE.md and
 .handoff/STATE.md only if missing (an existing AGENTS.md just gets the Dispatch section appended),
 and adds `.handoff/` to the project's .gitignore.
@@ -20,6 +20,8 @@ KIT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(KIT / "scripts"))
 import delegate  # noqa: E402
 
+SCRIPTS = ("delegate.py", "probe.py", "panel.py", "room.py", "room_mcp.py", "console_win.py")
+
 
 def main() -> int:
     argv = [x for x in sys.argv[1:] if x != "--quiet"]
@@ -34,7 +36,7 @@ def main() -> int:
         return 2
 
     (target / ".claude").mkdir(exist_ok=True)
-    for script in ("delegate.py", "probe.py", "panel.py"):
+    for script in SCRIPTS:
         shutil.copy2(KIT / "scripts" / script, target / ".claude" / script)
         say(f"updated  .claude/{script}")
     shutil.rmtree(target / ".claude" / "AI_ORCHESTRATION", ignore_errors=True)  # the kit's former folder name
@@ -95,12 +97,12 @@ def main() -> int:
     say(f"updated  .claude/crosshand-version.json ({info['version']}, {info['source']})")
     print("\nProbing agent CLIs on this machine (no AI call):", flush=True)
     subprocess.run([sys.executable, str(target / ".claude" / "probe.py")], cwd=target)
-    print("In Claude Code: /ach-overview (summary), /ach-panel (edit the priority list, add an agent), /ach-probe"
+    print("In Claude Code: /ach-overview (summary), /ach-panel (edit the priority list, add an agent), /ach-probe, /ach-room <goal>"
           "\n(agy: /ach overview, Codex: $ach overview)")
 
     print("\nOptional: put your check command (e.g. npm test) on one line in .claude/gate.txt for delegate.py --gate.")
     print('\nAdd to .claude/settings.json (permissions.allow):\n  "Bash(uv run .claude/delegate.py:*)"\n'
-          '  "Bash(uv run .claude/probe.py:*)"')
+          '  "Bash(uv run .claude/probe.py:*)"\n  "Bash(uv run .claude/room.py:*)"')
     return 0
 
 
