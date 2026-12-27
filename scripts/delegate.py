@@ -25,10 +25,15 @@ that cmd.exe would change on its way to a .cmd agent; codex gets its brief on st
 on; anything else stops (exit 1). A timeout or Ctrl+C stops the worker and every process it started.
 Exit 2 = nothing was run: wrong arguments, another writer holds the lock, or agents.json cannot be read.
 The next agent's brief says what the failed one did and which files it changed (--on-fail keep|revert with --write).
---fallback: a named agent goes on with the role's tier list (default standard) after such an error.
+--fallback: a named agent goes on with the role's tier list (default standard) after such an error; when another agent
+answered, the answer ends with `agent: <name>`, as with auto.
 Exit 5 = every agent tried is out (quota/login/missing/transient): the text names each and when it cools down.
 --gate runs the command in .claude/gate.txt after a successful worker; a failure prints the last 20 lines, exit 3.
---review [agent] (with --write): a different agent (default auto) reviews the change read-only, role reviewer.
+--review [agent] (with --write): a different agent (default auto) reviews the change read-only, role reviewer. If the
+named one wrote the change (e.g. after --fallback), auto picks another. The reviewer does not get the writer's --allow.
+Exit 6 = the worker is done, but the review did not run or did not finish, or there was no change to review; the text
+after `--- review` says why.
+A review that ran keeps exit 0, whatever it found.
 Workers may use their own skills and MCP tools. A tool call that needs an approval headless mode cannot give, or a
 question back, ends the answer with `needs: allow <server>/<tool>` / `needs: answer <question>` and exit code 4:
 resume with --session <id> (and --allow <server>/<tool> once approved). Tools in agents.json "allow" (panel) are
@@ -121,6 +126,10 @@ def load_config() -> dict:
             raise ValueError("expected an object with detected, custom, tiers and allow")
         if not all(isinstance(x, dict) for k in ("detected", "custom") for x in (c.get(k) or {}).values()):
             raise ValueError("each agent under detected and custom must be an object")
+        for tier, rows in (c.get("tiers") or {}).items():
+            if not isinstance(rows, list) or not all(isinstance(r, list) and len(r) == 3 and isinstance(r[0], str)
+                                                     and all(x is None or isinstance(x, str) for x in r[1:]) for r in rows):
+                raise ValueError(f"tiers, {tier}: expected a list of [agent, model or null, effort or null]")
     except FileNotFoundError:
         c = {}
     except (OSError, ValueError) as e:
@@ -1322,18 +1331,23 @@ def text(a, res: dict, rc: int) -> str:
     out += [f"needs: {n}" for n in res.get("needs") or []]
     if res["session"]:
         out.append(f"session: {res['session']}")
-    if a.agent == "auto":
+    if res["agent"] != a.agent:  # auto or --fallback: the session belongs to this one
         out.append(f"agent: {res['agent']}")
     return "\n".join(out)
 
 
 def review(a, writer: str) -> argparse.Namespace:
-    """Read-only reviewer call on the change the writer just made."""
+    """Read-only reviewer call on the change the writer just made, by another agent."""
+    agent = a.review
+    if agent == writer:
+        print(f"[--review] {writer} wrote this change, so auto picks another reviewer", file=sys.stderr)
+        agent = "auto"
+    # every flag is spelled out, not copied: the writer's rights (--allow) and --on-fail are not the reviewer's
     # shortcut: --diff lists every changed file, not only the writer's; use a clean tree if that matters
-    return argparse.Namespace(**{**vars(a), "agent": a.review, "role": "reviewer", "diff": True, "write": False,
-                                 "session": None, "model": None, "effort": None, "review": None, "gate": False,
-                                 "review_of": writer,
-                                 "brief": "Review thay đổi worker trước vừa làm cho việc: " + " ".join(a.brief.split())[:300]})
+    return argparse.Namespace(agent=agent, brief="Review thay đổi worker trước vừa làm cho việc: " + " ".join(a.brief.split())[:300],
+                              role="reviewer", diff=True, review_of=writer, write=False, on_fail="keep", allow=None,
+                              session=None, model=None, effort=None, review=None, gate=False,
+                              timeout=a.timeout, label=a.label, fallback=a.fallback)
 
 
 def dry_run(a) -> int:
@@ -1348,7 +1362,7 @@ def dry_run(a) -> int:
     if a.gate:
         print(f"gate: {gate_command()}")
     if a.review:
-        print(f"review: {a.review}, role reviewer, chỉ đọc, không dùng agent vừa ghi")
+        print(f"review: {a.review}, role reviewer, chỉ đọc; nếu trùng agent vừa ghi thì auto chọn agent khác")
     return 0
 
 
@@ -1407,8 +1421,11 @@ def main() -> int:
         r, t1 = review(a, res["agent"]), time.monotonic()
         rres = dispatch(r)
         rrc, rinfo = finish(r, rres, t1)
-        out["gate"], out["review"] = res.get("gate"), {**rinfo, "answer": rres["answer"], "error": rres["error"] or None}
+        out["gate"], out["review"] = res.get("gate"), {**rinfo, "answer": rres["answer"], "error": rres["error"] or None,
+                                                      "needs": rres.get("needs") or None}
         lines.append(f"--- review ({rres.get('agent') or r.agent}) ---\n" + text(r, rres, rrc))
+        if rc == 0 and rrc != 0:
+            rc = out["exit_code"] = 6  # the change is there, its review is not; a failed gate (3) says more
     elif gate_msg:
         out["gate"] = res["gate"]
 

@@ -543,6 +543,75 @@ class Upgrades(unittest.TestCase):
                          [("codex", "demo", None), ("kiro", "demo", "codex")])
 
 
+class Review(unittest.TestCase):
+    """--review: a real, independent, read-only review, or an exit code that says there was none."""
+
+    def setUp(self):
+        self.root = Upgrades.in_root(self)
+        with_config({"tiers": {"standard": [["codex", None, None], ["kiro", None, None], ["copilot", None, None]]}})
+
+    def main(self, *argv, out_of_quota=(), reviewer=None):
+        """(exit code, stdout, calls as (agent, write)) of one command line; `reviewer` = what the review call returns."""
+        self.seen, self.allowed, self.err = [], [], io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+
+        def fake(agent, brief, a, model, effort=None, allow=()):
+            self.seen.append((agent, a.write))
+            self.allowed.append(list(allow))
+            if agent in out_of_quota:
+                return delegate.result(error="usage limit reached, try again in 2h")
+            return reviewer if reviewer and not a.write else delegate.result(answer=f"{agent} ok", session="s1")
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", newline="\n")
+        with mock.patch("delegate.call", fake), mock.patch("delegate.shutil.which", lambda e: e), \
+                mock.patch("delegate.changed_files", return_value=["a.py"]), mock.patch("delegate.refresh_kit"), \
+                mock.patch.object(sys, "argv", ["delegate.py", *argv]), \
+                mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", self.err):
+            rc = delegate.main()
+        out.flush()
+        self.err.flush()
+        return rc, out.buffer.getvalue().decode()
+
+    def test_runs_with_on_fail_revert(self):
+        rc, out = self.main("codex", "x", "--write", "--review", "--on-fail", "revert")
+        self.assertEqual((rc, self.seen), (0, [("codex", True), ("kiro", False)]), out)
+
+    def test_no_review_is_exit_6(self):
+        for reviewer in (delegate.result(error="unknown option --foo"), delegate.result(answer="", session="s2", needs=["allow db/read"])):
+            rc, out = self.main("codex", "x", "--write", "--review", "kiro", reviewer=reviewer)
+            self.assertEqual(rc, 6, out)
+            self.assertIn("codex ok", out)
+        rc, out = self.main("codex", "x", "--write", "--review", "kiro", out_of_quota=("kiro",))
+        self.assertEqual(rc, 6, out)
+        rc, out = self.main("codex", "x", "--write", "--review", "kiro", "--json", out_of_quota=("kiro",))
+        out = json.loads(out)
+        self.assertEqual((rc, out["exit_code"], out["review"]["exit_code"], out["answer"]), (6, 6, 5, "codex ok"))
+        waits = delegate.result(answer="", session="s2", needs=["allow db/read"])
+        out = json.loads(self.main("codex", "x", "--write", "--review", "kiro", "--json", reviewer=waits)[1])
+        self.assertEqual((out["exit_code"], out["review"]["needs"]), (6, ["allow db/read"]))
+
+    def test_failed_gate_stays_exit_3(self):
+        (self.root / ".claude").mkdir()
+        (self.root / ".claude" / "gate.txt").write_text("exit 1", encoding="utf-8")
+        self.assertEqual(self.main("codex", "x", "--write", "--gate", "--review", "kiro", out_of_quota=("kiro",))[0], 3)
+
+    def test_never_by_the_writer(self):
+        rc, out = self.main("codex", "x", "--write", "--review", "codex")
+        self.assertEqual((rc, self.seen), (0, [("codex", True), ("kiro", False)]))
+        self.assertIn("--- review (kiro) ---", out)
+        self.assertIn("[--review] codex", self.err.buffer.getvalue().decode())
+        rc, out = self.main("codex", "x", "--write", "--fallback", "--review", "kiro", out_of_quota=("codex",))
+        self.assertEqual((rc, self.seen[1], self.seen[-1]), (0, ("kiro", True), ("copilot", False)), out)
+
+    def test_reviewer_does_not_get_the_writers_tools(self):
+        cfg = delegate.load_config()
+        delegate.save_config({**cfg, "allow": {"kiro": ["docs/search"]}})
+        self.main("codex", "x", "--write", "--allow", "db/drop", "--review", "kiro")
+        self.assertEqual(self.allowed, [["db/drop"], ["docs/search"]])
+
+    def test_answer_names_the_agent_when_it_is_not_the_one_asked(self):
+        self.assertIn("session: s1\nagent: kiro", self.main("codex", "x", "--fallback", out_of_quota=("codex",))[1])
+        self.assertNotIn("agent:", self.main("codex", "x", "--fallback")[1])
+
+
 class Fallback(unittest.TestCase):
     """Mid-run fallback: error kinds, handoff to the next agent, --on-fail, reset times, --fallback, exit 5."""
 
